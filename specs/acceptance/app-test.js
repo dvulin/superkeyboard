@@ -69,7 +69,7 @@ window.addEventListener("load", async function () {
     return first(eq(document.documentElement.dataset.skReady, "true", "ready"), eq($("sk-status").textContent.trim(), "", "status line"),
       eq($("sk-text-length").value, "100", "default length"), eq(n >= 80 && n <= 120, true, `length in range (${n})`), eq($("sk-text-info").textContent.trim(), `${t.name} (${n})`, "text info"),
       eq(display.children.length, [...shown].length, "cells"), eq(has(0, "current"), true, "cursor on the first character"), eq(progress(), `0 / ${[...shown].length}`, "progress"), eq(errors(), "0", "errors"),
-      eq(document.activeElement === panel, true, "panel is focused"), eq(hint(), "", "hint"), eq(mode.value, "strict", "default mode"), eq($("sk-load-info").textContent.trim(), "", "load info"), eq($("sk-time").textContent.trim(), "0:00", "time"), eq($("sk-cps").textContent.trim(), "0,0", "CPS"), eq($("sk-volume").value, "50", "volume"),
+      eq(document.activeElement === panel, true, "panel is focused"), eq(hint(), "", "hint"), eq(mode.value, "strict", "default mode"), eq($("sk-load-info").textContent.trim(), "", "load info"), eq($("sk-time").textContent.trim(), "0:00", "time"), eq($("sk-cps").textContent.trim(), "0,0", "CPS"), eq($("sk-wpm").textContent.trim(), "0", "WPM"), eq($("sk-tooltip").hidden, true, "no tooltip"), eq($("sk-volume").value, "50", "volume"),
       eq($("sk-mode-text").disabled, false, "mode button"), eq($("sk-mode-text").getAttribute("aria-pressed"), "true", "aria-pressed"),
       eq($("sk-mode-learning").disabled && $("sk-mode-computer").disabled, true, "other modes disabled"));
   });
@@ -233,6 +233,112 @@ window.addEventListener("load", async function () {
     return first(eq(zero, "0,0", "restart"), eq(/^\d+,\d$/.test(a), true, "format: " + a), eq(num(a) > 0 && num(b) > 0 && num(b) < num(a), true, `falls during a pause: ${a} then ${b}`), eq(num(end) > num(b), true, "rises with typing: " + end), eq(after, end, "fixed at the end"), eq(cps(), "0,0", "new attempt"));
   });
 
+  await check("live WPM", async () => {
+    const show = (id) => $(id).textContent.trim();
+    $("sk-restart").click();
+    type(text.slice(0, 40)); await wait(1300);
+    const c = Number(show("sk-cps").replace(",", ".")), w = Number(show("sk-wpm"));
+    const label = document.querySelector('label[for="sk-wpm"]');
+    $("sk-restart").click();
+    return first(eq(w > 0 && Math.abs(w - 12 * c) <= 1.2, true, `12 x CPS: ${c} and ${w}`), eq(show("sk-wpm"), "0", "new attempt"), eq(label && label.textContent, "WPM", "label"),
+      eq(Math.abs(box("sk-wpm").height - box("sk-cps").height) < 1 && getComputedStyle($("sk-wpm")).fontSize === getComputedStyle($("sk-cps")).fontSize, true, "looks like CPS"));
+  });
+
+  await check("free: the time ends with the last letter, not with Enter", async () => {
+    const time = () => $("sk-time").textContent.trim();
+    setMode("free");
+    type("x"); await wait(500); type(text.slice(1));
+    const last = time(); await wait(1200);
+    const waiting = time();
+    press("Enter", "Enter");
+    const end = time();
+    $("sk-restart").click();
+    return first(eq(/^0:0\d,\d$/.test(last), true, "tenths at the last letter: " + last), eq(waiting, last, "stands still"), eq(end, last, "after Enter"));
+  });
+
+  await check("no hint moves the buttons", () => {
+    const place = () => ["sk-restart", "sk-new-text", "sk-typing-bar", "sk-text-panel", "sk-keyboard"].map((id) => { const b = box(id); return [b.left, b.top, b.width, b.height].map(Math.round).join(" "); }).join("|");
+    const problems = [], seen = [];
+    setMode("free"); $("sk-restart").click();
+    const calm = place(), empty = $("sk-hint").getClientRects().length ? getComputedStyle($("sk-hint")) : null;
+    if (empty && box("sk-hint").width > 1 && parseFloat(empty.borderTopWidth) > 0) problems.push("the empty hint is visible");
+    const look = (want) => {
+      const h = box("sk-hint"), p = box("sk-text-panel");
+      seen.push(hint());
+      if (hint() !== S[want]) problems.push(`hint is "${hint()}", expected ${want}`);
+      if (place() !== calm) problems.push(`${want} moves the page: ${calm} -> ${place()}`);
+      if (h.width < 20 || h.bottom > box("sk-typing-bar").top + 2 || h.left < p.left || h.right > p.right) problems.push(want + " is not directly above the bar");
+    };
+    panel.blur(); look("hint.focus"); panel.focus();
+    type("x" + text.slice(1).join("").slice(0, -1) + text[N - 1]);
+    const typed = place();
+    look2("hint.finish", typed); press("Enter", "Enter"); look2("hint.done", typed);
+    $("sk-restart").click();
+    return problems.join("; ");
+    function look2(want, before) {
+      if (hint() !== S[want]) problems.push(`hint is "${hint()}", expected ${want}`);
+      const now = place().split("|"), old = before.split("|");
+      if (now.join("|") !== old.join("|")) problems.push(want + " moves the page");
+      const base = calm.split("|");
+      if (now.slice(2).join("|") !== base.slice(2).join("|")) problems.push(`${want} changes the bar, the text field or the keyboard: ${base.slice(2)} -> ${now.slice(2)}`);
+    }
+  });
+
+  await check("every option has a tooltip text", () => {
+    const direct = { "sk-mode-learning": "modeLearning", "sk-mode-text": "modeText", "sk-mode-computer": "modeComputer", "sk-font-size-group": "fontSize", "sk-font-decrease": "fontDecrease", "sk-font-increase": "fontIncrease", "sk-restart": "restart", "sk-new-text": "newText", "sk-text-info": "textInfo" };
+    const field = { "sk-select-language": "language", "sk-select-keyboard": "keyboard", "sk-keyboard-size": "keyboardSize", "sk-select-typing-mode": "typingMode", "sk-text-length": "length", "sk-text-folder": "folder", "sk-select-theme": "theme", "sk-select-font": "font", "sk-volume": "volume", "sk-time": "time", "sk-progress": "progress", "sk-cps": "cps", "sk-wpm": "wpm", "sk-errors": "errors" };
+    const problems = [];
+    for (const [id, key] of Object.entries(direct)) if ($(id).dataset.tip !== S["tip." + key]) problems.push(`#${id}: ${$(id).dataset.tip}`);
+    for (const [id, key] of Object.entries(field)) {
+      const f = $(id).closest(".sk-field");
+      if (!f || f.dataset.tip !== S["tip." + key] || !f.querySelector("label, span")) problems.push(`field of #${id}: ${f && f.dataset.tip}`);
+    }
+    for (const c of $("sk-settings").children) if (!c.dataset.tip) problems.push("no text: " + c.textContent.trim().slice(0, 20));
+    return first(problems.slice(0, 4).join("; "), eq($("sk-font-increase").getAttribute("aria-label"), S["settings.fontIncrease"], "aria-label stays"), eq(document.querySelectorAll("[title]").length, 0, "elements with title"),
+      eq(!!document.getElementById($("sk-time").getAttribute("aria-labelledby")), true, "#sk-time has a label"));
+  });
+
+  const tip = $("sk-tooltip");
+  const over = (node) => node.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse", relatedTarget: document.body }));
+  const shown = () => (tip.hidden || getComputedStyle(tip).display === "none" ? "" : tip.textContent);
+
+  await check("tooltips appear next to their option", async () => {
+    const problems = [];
+    for (const [id, key] of [["sk-mode-learning", "modeLearning"], ["sk-mode-computer", "modeComputer"], ["sk-select-language", "language"], ["sk-text-folder", "folder"], ["sk-volume", "volume"], ["sk-font-increase", "fontIncrease"], ["sk-cps", "cps"], ["sk-wpm", "wpm"], ["sk-new-text", "newText"]]) {
+      const anchor = $(id).closest("[data-tip]");
+      if (!anchor) { problems.push(id + " has no data-tip"); continue; }
+      over(document.body); over($(id));
+      if (shown()) problems.push(id + ": shown without a delay");
+      await wait(600);
+      const t = tip.getBoundingClientRect(), a = anchor.getBoundingClientRect();
+      if (shown() !== S["tip." + key]) problems.push(`${id}: "${shown()}"`);
+      if (t.left < 0 || t.top < 0 || t.right > window.innerWidth || t.bottom > window.innerHeight) problems.push(id + ": outside the window");
+      if (t.bottom > a.top && t.top < a.bottom) problems.push(id + ": covers its option");
+      if (t.width > 330 || t.width < 40) problems.push(`${id}: width ${Math.round(t.width)}`);
+    }
+    const css = getComputedStyle(tip);
+    if (css.position !== "fixed" || css.pointerEvents !== "none") problems.push("CSS of the tooltip");
+    if (css.color === css.backgroundColor || css.backgroundColor === "rgba(0, 0, 0, 0)") problems.push("colours of the tooltip");
+    over(document.body);
+    return first(problems.slice(0, 4).join("; "), eq(shown(), "", "hidden after leaving"));
+  });
+
+  await check("tooltips give way to typing and clicks, and work from the keyboard", async () => {
+    over($("sk-cps")); await wait(600);
+    const before = shown();
+    panel.focus(); type("G");
+    const typing = shown();
+    over(document.body); over($("sk-restart")); await wait(600);
+    $("sk-restart").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }));
+    const clicked = shown();
+    $("sk-restart").dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerType: "mouse" }));
+    $("sk-restart").click(); over(document.body);
+    $("sk-text-length").focus(); await wait(600);
+    const byKeyboard = shown();
+    panel.focus();
+    return first(eq(before, S["tip.cps"], "shown"), eq(typing, "", "typing hides it"), eq(clicked, "", "a click hides it"), eq(byKeyboard, S["tip.length"], "focus shows it"), eq(shown(), "", "leaving with the keyboard hides it"));
+  });
+
   await check("logo", async () => {
     const img = $("sk-logo"), icon = document.querySelector('link[rel="icon"]');
     for (let i = 0; i < 50 && !img.complete; i++) await wait(10);
@@ -268,7 +374,10 @@ window.addEventListener("load", async function () {
   });
 
   // Leave a state worth a screenshot: free mode, one wrong character, cursor in the text.
+  setMode("free");
   type(text.slice(0, 11)); press("k", "KeyK"); type(text.slice(12, 20));
+  over(document.body);
+  if ($("sk-wpm")) over($("sk-wpm"));
   const out = document.createElement("pre"), ok = results.filter((r) => r[0]).length;
   out.id = "sk-check-result";
   out.hidden = true;

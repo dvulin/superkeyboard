@@ -385,7 +385,7 @@ def browse(page: str, *extra: str) -> str:
         raise Stop("no Edge or Chrome found for the browser check")
     with tempfile.TemporaryDirectory(dir=REPORTS, prefix="browser-", ignore_cleanup_errors=True) as profile:
         cmd = [browser, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions", f"--user-data-dir={profile}",
-               "--window-size=1440,1000", "--virtual-time-budget=20000", *extra, (ROOT / page).as_uri()]
+               "--window-size=1440,1000", "--virtual-time-budget=40000", *extra, (ROOT / page).as_uri()]
         if hasattr(os, "geteuid") and os.geteuid() == 0:
             cmd.insert(1, "--no-sandbox")
         try:

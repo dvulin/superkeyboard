@@ -1,21 +1,22 @@
-# Task v0.2.2 — Live CPS, logo, wide settings bar
+# Task v0.2.3 — WPM, tooltips, exact stopwatch, still buttons
 
 - **Status:** `APPROVED`
 - **Branch:** `feat/v0.2-typing`
-- **Modules in scope:** `scoring-storage` (CPS), page layout
+- **Modules in scope:** `scoring-storage` (WPM, stopwatch), `core/tooltip` (new), page layout
 - **Precedence:** `AGENTS.md` > this spec > `tasks/plan.json`
 
 Status values, set only by the project manager after the owner decides: `DRAFT` (nothing runs) → `APPROVED` (Checkpoint A passed, agents run) → `ACCEPTED` (Checkpoint B passed, branch is merged).
 
 ## 1. Scope
 
-v0.2.1 is finished on this branch but not merged. This task adds to it:
+v0.2.2 is finished on this branch but not merged. This task adds to it:
 
-1. CPS, correct characters per second, live while typing (§5).
-2. The logo in the page header and as the browser tab icon (§6).
-3. A settings bar that is almost as wide as the window and wraps cleanly on every screen size (§6).
+1. WPM, words per minute, live next to CPS (§5).
+2. The stopwatch measures exactly from the first to the last key (§5).
+3. Tooltips that explain every option, button and abbreviation (§6, §7).
+4. Bug fix: "Ispočetka" and "Novi tekst" ignore the first mouse click (§7.3).
 
-**Out of scope — do not implement, stub, or add dependencies for:** WPM, points, records, charts, a moving average, a logo per theme, new settings, changes to any storage key.
+**Out of scope — do not implement, stub, or add dependencies for:** points, records, charts, a moving average, tooltips on the drawn keyboard, a setting that turns tooltips off, changes to any storage key.
 
 ## 2. Execution rules
 
@@ -33,78 +34,120 @@ v0.2.1 is finished on this branch but not merged. This task adds to it:
 ## 4. Files
 
 ```text
-src/img/logo.svg                         runner, copied from §8; workers do not edit it
-src/data/i18n/hr.js                      runner, copied from §8; workers do not edit it
+src/data/i18n/hr.js                      runner, copied from §9; workers do not edit it
 src/js/modules/scoring-storage.js        worker, edit: §5
-src/index.html                           worker, edit: §6
-src/css/base.css                         worker, edit: §6
-src/js/app.js                            worker, edit: §7
+src/js/core/tooltip.js                   worker, new: §6
+src/index.html                           worker, edit: §7
+src/css/base.css                         worker, edit: §7
+src/js/app.js                            worker, edit: §8
 ```
 
-## 5. `scoring-storage`: CPS
+## 5. `scoring-storage`: WPM and the stopwatch
 
 ### 5.1 Functions of `SK.scoringStorage`
 
 ```js
-cps(session, ms)                            // -> number; new; pure
-formatCps(value)                            // -> string; new; pure
-initStopwatch({output, cpsOutput, now})     // cpsOutput is new and optional
+wpm(session, ms)                                       // -> number; new; pure
+formatWpm(value)                                       // -> string; new; pure
+initStopwatch({output, cpsOutput, wpmOutput, now})     // wpmOutput is new and optional
 ```
 
-- `cps`: number of positions `i < typed.length` with `typed[i] === chars[i]`, divided by the seconds `ms / 1000`. `0` if `ms` is not greater than 0. In `strict` every entry of `typed` is correct; in `free` wrong characters do not count until they are corrected.
-- `formatCps`: rounded to one decimal, always with one decimal and a comma: `0,0`, `3,4`, `12,0`. Negative or not a finite number → `0,0`.
+- `wpm`: one word is 5 correct characters, so `cps(session, ms) * 60 / 5`.
+- `formatWpm`: rounded to a whole number, no unit: `0`, `41`. Negative or not a finite number → `0`.
+- `wpmOutput` shows `formatWpm(wpm(session, elapsed))` at exactly the same moments as `cpsOutput` shows CPS, and `0` whenever `cpsOutput` shows `0,0` because of the start, `new` or the first second.
 
-### 5.2 Behaviour in `initStopwatch`
+### 5.2 Stopwatch: from the first key to the last key
 
-The stopwatch itself does not change. In addition, `cpsOutput.textContent` shows `formatCps(cps(session, elapsed))`, with the session of the last `sk:typingchange`:
+`full` means: `session.done` is true, or `session.typed.length >= session.chars.length`. This replaces `session.done` as the stop condition:
 
-| When | `cpsOutput` |
+| Event | Stopwatch |
 |---|---|
-| at the start and on `kind` `new` | `0,0` |
-| while it runs | refreshed on every `sk:typingchange` and at every 200 ms refresh of the time; `0,0` as long as less than 1000 ms have passed, because the value jumps too much before that |
-| when `session.done` becomes true | the final value, also below 1000 ms; it stays until `new` |
+| `kind` `new` | stop, back to 0, as today |
+| `char` while at 0 | start, as today; a wrong first key starts it too |
+| after any event the session is `full`, and it runs | stop at this moment; show the final time with tenths, the final CPS and the final WPM |
+| after any event the session is `full`, and it is already stopped | the end moment does not change; refresh the outputs. So `Enter` at the end of a `free` text adds no time |
+| after a `backspace` the session is not `full` any more | run again, as if it had never stopped: elapsed is again `now` minus the moment of the **first** key; the time is shown without tenths again |
 
-It is the average since the first key, so it falls while the player pauses.
+- The final values stay until `new` or until it runs again.
+- Register the `sk:typingchange` listener on `document` with `capture` set to `true`. The page draws the text and starts the sound in the same event; with `capture` the stopwatch reads the clock before that work, not after it. Today the first key counts up to 0.1 s too late.
 
-## 6. Page: `index.html`, `base.css`
+## 6. `core/tooltip.js`: new
 
-### 6.1 Logo
+Classic script, IIFE, adds `SK.tooltip`. Knows no IDs and no texts. No key events here.
 
-- In `<head>`: `<link rel="icon" type="image/svg+xml" href="img/logo.svg">`.
-- `#sk-top`: left a new `div.sk-brand` with `<img id="sk-logo" src="img/logo.svg" alt="">` and the existing `#sk-header` next to it, vertically centred; right the mode buttons, as today. Logo height 36px, width automatic. `alt` is empty because the title stands next to it.
-- `#sk-top` is as wide as `#sk-settings`.
+```js
+place(anchor, tip, view)     // -> {left, top}; pure
+init({root, tip})            // root: Element that contains all anchors; tip: the tooltip element
+```
 
-### 6.2 Settings bar
+### 6.1 `place`
 
-- `#sk-settings` fills at least 95% of the window width at every window size, without a maximum width and without a horizontal scrollbar.
-- Every direct child of `#sk-settings` is either a `div.sk-field` or `#sk-font-size-group`. A `sk-field` holds exactly one label and its control; for the folder it holds the hidden input and its label. Order, IDs, labels and attributes of all controls stay as they are.
-- `sk-field` never breaks inside; the bar wraps only between fields. Column gap `clamp(0.75rem, 1.5vw, 2rem)`, small row gap, content centred.
-- On wide screens the fields use one row if they fit, otherwise as few rows as possible.
+`anchor` is `{left, top, width, height}` relative to the window, `tip` and `view` are `{width, height}`; all in px.
 
-### 6.3 Typing bar
+- `left`: tip centred on the anchor, then limited to the range from `8` to `view.width - tip.width - 8`. If the tip is too wide for that range, `8`.
+- `top`: above the anchor, `anchor.top - tip.height - 6`. If that is less than `4`: below the anchor, `anchor.top + anchor.height + 6`.
 
-| ID | Element | Content / behaviour |
-|---|---|---|
-| `sk-cps` | `output` | new, directly after `#sk-progress`; e.g. `3,4`; after a visible label `typing.cps`; same size and weight as `#sk-time`, `#sk-progress`, `#sk-errors`, with a minimum width so that the row does not jump |
+### 6.2 Behaviour
 
-All labels in `#sk-typing-bar` look the same. Today the label of the time is darker than the others.
+An *anchor* is the closest element with a non-empty `data-tip`, starting at the event target itself and staying inside `root`. *Show* means: set `tip.textContent` to the `data-tip` of the anchor, remove `hidden`, measure anchor and tip, set `tip.style.left` and `tip.style.top` in px from `place`. *Hide* means: set `hidden` and cancel a show that still waits.
 
-## 7. `app.js`
+| Event | What happens |
+|---|---|
+| `pointerover` on `root`, not from touch, anchor differs from the one that was under the pointer | hide; if there is an anchor, show it after 400 ms |
+| `pointerover`, same anchor as before | nothing, also when the tooltip was hidden in the meantime |
+| `pointerout` with no `relatedTarget` (pointer left the window) | hide; no anchor is under the pointer |
+| `pointerdown` | hide |
+| `focusin` on an element that matches `:focus-visible`, while no pointer button is down | hide, then show its anchor after 400 ms |
+| `focusout`, `scroll` anywhere (listen on `window` with capture), `sk:typingchange` on `document` | hide |
 
-Pass `cpsOutput: #sk-cps` to `SK.scoringStorage.initStopwatch`. Nothing else changes.
+A missing `root` or `tip` → `init` does nothing and does not throw.
 
-## 8. Data files
+## 7. Page: `index.html`, `base.css`
+
+### 7.1 Tooltip element and texts
+
+- `<div id="sk-tooltip" role="tooltip" hidden></div>` at the end of the page content, before `<noscript>`. `<script defer src="js/core/tooltip.js">` directly after `sound.js`.
+- CSS: `position: fixed`, `width: max-content`, `max-width: min(20rem, calc(100vw - 16px))`, `pointer-events: none`, above everything else, background `var(--sk-fg)`, text `var(--sk-panel-bg)`, small rounded corners, small padding, font size `0.85rem`. `hidden` really hides it.
+- The text comes from the language pack through the existing attribute: `data-i18n-attr="data-tip:tip.language"`. Where `data-i18n-attr` already exists, add the pair with `;`, for example `aria-label:settings.fontDecrease;data-tip:tip.fontDecrease`. Never use `title`.
+
+| Element that gets `data-tip` | Key |
+|---|---|
+| `#sk-mode-learning`, `#sk-mode-text`, `#sk-mode-computer` | `tip.modeLearning`, `tip.modeText`, `tip.modeComputer` |
+| the `sk-field` around `#sk-select-language`, `#sk-select-keyboard`, `#sk-keyboard-size` | `tip.language`, `tip.keyboard`, `tip.keyboardSize` |
+| the `sk-field` around `#sk-select-typing-mode`, `#sk-text-length`, `#sk-text-folder` | `tip.typingMode`, `tip.length`, `tip.folder` |
+| the `sk-field` around `#sk-select-theme`, `#sk-select-font`, `#sk-volume` | `tip.theme`, `tip.font`, `tip.volume` |
+| `#sk-font-size-group`, `#sk-font-decrease`, `#sk-font-increase` | `tip.fontSize`, `tip.fontDecrease`, `tip.fontIncrease` |
+| the new `sk-field` around `#sk-time`, `#sk-progress`, `#sk-cps`, `#sk-wpm`, `#sk-errors` (§7.2) | `tip.time`, `tip.progress`, `tip.cps`, `tip.wpm`, `tip.errors` |
+| `#sk-restart`, `#sk-new-text`, `#sk-text-info` | `tip.restart`, `tip.newText`, `tip.textInfo` |
+
+### 7.2 Typing bar
+
+- In `#sk-typing-bar` every label and its value stand together in one `div.sk-field`. Order: time, progress, CPS, WPM, errors, then the buttons, `#sk-text-info`, `#sk-hint`.
+- `#sk-wpm`: new `output` with the visible label `typing.wpm`; same look and minimum width as `#sk-cps`.
+- The label of the time gets an ID, and `#sk-time` points to it with `aria-labelledby`.
+
+### 7.3 Hint: the buttons must not move
+
+Today `#sk-hint` is part of the row. A mouse press on a button takes the focus from the text, the hint appears, the row moves away under the pointer, and the browser reports no click.
+
+- `#sk-hint` stays inside `#sk-typing-bar` but takes no space in the row: `position: absolute`, horizontally centred, directly above the bar (over the lower edge of the text field), `pointer-events: none`, panel background, border and small padding so that it is readable over text. While it is empty nothing of it is visible.
+- No hint, whatever its text, changes the position or size of the typing bar, its buttons, the text field or the keyboard.
+
+### 7.4 Clean-up in `base.css`
+
+- `#sk-top` and `#sk-settings`: `width: 100%` instead of `max(100%, 95vw)`.
+- Remove the rule `#sk-typing-bar output`, which the rule for the single IDs already covers.
+
+## 8. `app.js`
+
+- Pass `wpmOutput: #sk-wpm` to `SK.scoringStorage.initStopwatch`.
+- Call `SK.tooltip.init({root: document.body, tip: #sk-tooltip})` once, after the language has been applied; report an error and continue when it throws, like the other modules.
+
+Nothing else changes.
+
+## 9. Data files
 
 Written by the runner; workers do not edit them.
-
-```svg file=src/img/logo.svg
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <rect x="50" y="6" width="44" height="44" rx="10" fill="#4c97f0" opacity="0.4"/>
-  <rect x="30" y="18" width="52" height="52" rx="12" fill="#4c97f0" opacity="0.7"/>
-  <rect x="6" y="32" width="62" height="62" rx="14" fill="#0b63ce"/>
-  <path d="M50 50C46 44 26 43 26 54C26 65 50 60 50 72C50 83 29 83 24 75" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round"/>
-</svg>
-```
 
 ```js file=src/data/i18n/hr.js
 SK.registry.addLanguage(
@@ -141,6 +184,7 @@ SK.registry.addLanguage(
     "typing.time": "Vrijeme",
     "typing.progress": "Znakovi",
     "typing.cps": "CPS",
+    "typing.wpm": "WPM",
     "typing.errors": "Greške",
     "typing.restart": "Ispočetka",
     "hint.focus": "Klikni na tekst za nastavak tipkanja.",
@@ -161,20 +205,43 @@ SK.registry.addLanguage(
     "error.languageLoad": "Jezični paket se ne može učitati.",
     "error.languageInvalid": "Jezični paket nije ispravan.",
     "error.storageWrite": "Postavke se ne mogu spremiti.",
-    "error.storageRead": "Spremljene postavke nisu ispravne; koriste se zadane."
+    "error.storageRead": "Spremljene postavke nisu ispravne; koriste se zadane.",
+    "tip.modeLearning": "Vježbe po prstima i razinama. U pripremi.",
+    "tip.modeText": "Prepisuješ zadani tekst i pratiš brzinu i greške.",
+    "tip.modeComputer": "Vježbanje prečaca kao što je Ctrl+C. U pripremi.",
+    "tip.language": "Jezik svih natpisa u igri.",
+    "tip.keyboard": "Raspored tipaka koji je nacrtan i prema kojem vježbaš.",
+    "tip.keyboardSize": "Veličina nacrtane tipkovnice.",
+    "tip.typingMode": "Strogi: čeka dok ne pritisneš pravu tipku. Slobodni: pišeš dalje, a greška koju ispraviš ne broji se.",
+    "tip.length": "Željena duljina teksta, s razmacima i interpunkcijom. Odabire se nasumičan tekst, do 20 % kraći ili dulji.",
+    "tip.folder": "Odaberi mapu sa svojim .txt datotekama. Zamijenit će početne tekstove i ostati spremljene u ovom pregledniku.",
+    "tip.theme": "Svijetle ili tamne boje.",
+    "tip.font": "Vrsta slova u tekstu koji prepisuješ.",
+    "tip.fontSize": "Veličina slova u tekstu koji prepisuješ.",
+    "tip.fontDecrease": "Manja slova u tekstu.",
+    "tip.fontIncrease": "Veća slova u tekstu.",
+    "tip.volume": "Glasnoća zvuka tipaka i upozorenja. Skroz lijevo nema zvuka.",
+    "tip.time": "Vrijeme od prve do zadnje pritisnute tipke.",
+    "tip.progress": "Otipkani znakovi / svi znakovi u tekstu, s razmacima.",
+    "tip.cps": "Znakova u sekundi (characters per second). Prosjek točnih znakova od prve tipke.",
+    "tip.wpm": "Riječi u minuti (words per minute). Prosjek od prve tipke; jedna riječ je 5 točnih znakova, s razmacima.",
+    "tip.errors": "Pogrešno pritisnute tipke. U slobodnom načinu ispravljena greška se ne broji.",
+    "tip.restart": "Isti tekst ispočetka. Vrijeme i greške kreću od nule.",
+    "tip.newText": "Drugi nasumični tekst zadane duljine.",
+    "tip.textInfo": "Datoteka iz koje je tekst i broj znakova u njoj."
   }
 }
 );
 ```
 
-## 9. Planner output: `tasks/plan.json`
+## 10. Planner output: `tasks/plan.json`
 
 Replace the old plan completely.
 
 ```json
 {
   "schemaVersion": 1,
-  "taskId": "v0.2.2",
+  "taskId": "v0.2.3",
   "steps": [
     {"id": 1, "module": "scoring-storage", "title": "...", "files": ["src/js/modules/scoring-storage.js"], "dependsOn": [], "specRefs": ["3", "5"], "notes": "..."}
   ]
@@ -185,9 +252,9 @@ Replace the old plan completely.
 - Every worker file of §4 appears in exactly one step; no other file appears. At most 3 files per step.
 - `specRefs` holds top-level section numbers. The worker sees only those sections, so list every section it needs.
 - `notes` adds hints, never new contracts.
-- Suggested steps: `scoring-storage.js` → `index.html`, `base.css` → `app.js`.
+- Suggested steps: `scoring-storage.js` → `tooltip.js` → `index.html`, `base.css` → `app.js`.
 
-## 10. Acceptance criteria
+## 11. Acceptance criteria
 
 | ID | Checked by | Criterion |
 |---|---|---|
@@ -195,12 +262,12 @@ Replace the old plan completely.
 | A2 | runner | every ID in the manifest occurs exactly once in `index.html`; every translation key used there exists in the pack |
 | A3 | runner | no forbidden pattern in `src/` (see manifest) |
 | A4 | runner, headless browser on `file://` | `contract-check.html`: all earlier and all new unit checks pass |
-| A5 | runner, headless browser on `file://` | `app-test.js` inside the real `index.html`: all earlier checks, CPS, logo, settings bar |
+| A5 | runner, headless browser on `file://` | `app-test.js` inside the real `index.html`: all earlier checks, WPM, stopwatch, tooltips, still buttons |
 | A6 | runner, headless browser on `file://` | `index.html` boots with 62 keys and an empty status line |
-| A7 | validator | code review against §3 and §5–§7: no contract broken, nothing out of scope added |
-| A8 | owner | look and CPS at Checkpoint B |
+| A7 | validator | code review against §3 and §5–§8: no contract broken, nothing out of scope added |
+| A8 | owner | tooltip texts, WPM and buttons at Checkpoint B |
 
-## 11. Stop conditions
+## 12. Stop conditions
 
 The runner stops, records the reason, and waits for the project manager when:
 
@@ -210,12 +277,13 @@ The runner stops, records the reason, and waits for the project manager when:
 
 After all checks the runner stops at Checkpoint B.
 
-## 12. Runner manifest
+## 13. Runner manifest
 
 ```json manifest
 {
  "workerFiles": [
   "src/js/modules/scoring-storage.js",
+  "src/js/core/tooltip.js",
   "src/index.html",
   "src/css/base.css",
   "src/js/app.js"
@@ -225,10 +293,11 @@ After all checks the runner stops at Checkpoint B.
   "4",
   "5",
   "6",
-  "7"
+  "7",
+  "8"
  ],
  "extract": {
-  "skills/scoring-storage/CONTRACT-v0.2.2.md": [
+  "skills/scoring-storage/CONTRACT-v0.2.3.md": [
    "5"
   ]
  },
@@ -304,6 +373,11 @@ After all checks the runner stops at Checkpoint B.
    ],
    "pattern": "AudioContext|createOscillator",
    "why": "only core/sound.js makes sound"
+  },
+  {
+   "files": "src/index.html",
+   "pattern": "\\stitle\\s*=|\\btitle:",
+   "why": "tooltips use data-tip, not title"
   }
  ],
  "html": {
@@ -337,6 +411,7 @@ After all checks the runner stops at Checkpoint B.
    "sk-time",
    "sk-progress",
    "sk-cps",
+   "sk-wpm",
    "sk-errors",
    "sk-restart",
    "sk-new-text",
@@ -345,7 +420,8 @@ After all checks the runner stops at Checkpoint B.
    "sk-load-info",
    "sk-keyboard",
    "sk-status",
-   "sk-volume"
+   "sk-volume",
+   "sk-tooltip"
   ]
  },
  "contractCheck": "specs/acceptance/contract-check.html",

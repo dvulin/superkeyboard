@@ -45,12 +45,12 @@
   const saved = ALL_KEYS.map((k) => localStorage.getItem(k));
   const reset = () => ALL_KEYS.forEach((k) => localStorage.removeItem(k));
   const SK = window.SK || {};
-  const KM = SK.keyboardMapper || {}, I18 = SK.i18nThemes || {}, IV = SK.inputValidator || {}, LA = SK.lookaheadEngine || {}, TV = SK.textView || {}, TL = SK.scoringStorage || {}, SND = SK.sound || {};
+  const KM = SK.keyboardMapper || {}, I18 = SK.i18nThemes || {}, IV = SK.inputValidator || {}, LA = SK.lookaheadEngine || {}, TV = SK.textView || {}, TL = SK.scoringStorage || {}, SND = SK.sound || {}, TIP = SK.tooltip || {};
 
   check("all scripts load without errors", () => window.__loadErrors.join("; "));
 
   check("SK has exactly the contract properties", () =>
-    eq(Object.keys(SK).sort().join(), "errors,i18nThemes,inputValidator,keyboardMapper,lookaheadEngine,registry,scoringStorage,sound,storage,textView", "keys of SK"));
+    eq(Object.keys(SK).sort().join(), "errors,i18nThemes,inputValidator,keyboardMapper,lookaheadEngine,registry,scoringStorage,sound,storage,textView,tooltip", "keys of SK"));
 
   check("canonical layout is valid", () => {
     const L = KM.loadLayout("hr-qwertz-iso");
@@ -592,6 +592,92 @@
     clock += 5000; await tick(); const g = cpsOutput.textContent;
     send("new", start);
     return first(eq(a, "0,0", "start"), eq(b, "0,0", "first second"), eq(c, "2,0", "at once after a key"), eq(d, "1,0", "falls during a pause"), eq(e, "1,0", "wrong character does not count"), eq(f, "2,0", "final value"), eq(g, "2,0", "stays after the end"), eq(cpsOutput.textContent, "0,0", "new text"));
+  });
+
+  check("wpm and formatWpm", () => {
+    const free = enter(IV.createSession("abcdef", "free"), "abxd");
+    return first(eq(TL.wpm(free, 2000), 18, "5 correct characters are one word"), eq(TL.wpm(free, 0), 0, "no time"),
+      ...[[0, "0"], [41.4, "41"], [41.6, "42"], [-1, "0"], [NaN, "0"], [Infinity, "0"]].map(([v, want]) => eq(TL.formatWpm(v), want, String(v))));
+  });
+
+  await checkAsync("live WPM", async () => {
+    let clock = 0;
+    const output = el("span"), wpmOutput = el("span");
+    TL.initStopwatch({ output, wpmOutput, now: () => clock });
+    const send = (kind, session) => document.dispatchEvent(new CustomEvent("sk:typingchange", { detail: { kind, key: null, session } }));
+    const start = IV.createSession("abcdefgh", "strict");
+    send("new", start);
+    const a = wpmOutput.textContent;
+    let s = enter(start, "a"); send("char", s);
+    clock += 900; s = enter(s, "b"); send("char", s); const b = wpmOutput.textContent;
+    clock += 1100; s = enter(s, "cd"); send("char", s); const c = wpmOutput.textContent;
+    clock += 2000; await new Promise((ok) => setTimeout(ok, 450)); const d = wpmOutput.textContent;
+    s = enter(s, "efgh"); send("char", s); const e = wpmOutput.textContent;
+    clock += 9000; await new Promise((ok) => setTimeout(ok, 450)); const f = wpmOutput.textContent;
+    send("new", start);
+    return first(eq(a, "0", "start"), eq(b, "0", "first second"), eq(c, "24", "at once after a key"), eq(d, "12", "falls during a pause"), eq(e, "24", "final value"), eq(f, "24", "stays after the end"), eq(wpmOutput.textContent, "0", "new text"));
+  });
+
+  await checkAsync("stopwatch: from the first to the last key", async () => {
+    let clock = 0;
+    const slow = () => { clock += 70; };  // stands for the drawing done in the same event
+    document.addEventListener("sk:typingchange", slow);
+    try {
+      const output = el("span"), w = TL.initStopwatch({ output, now: () => clock });
+      const send = (kind, session) => document.dispatchEvent(new CustomEvent("sk:typingchange", { detail: { kind, key: null, session } }));
+      const tick = () => new Promise((ok) => setTimeout(ok, 450));
+      const start = IV.createSession("abc", "free");
+      send("new", start);
+      const t0 = clock;
+      let s = enter(start, "x"); send("char", s);
+      const late = w.elapsed();
+      clock = t0 + 2000; s = enter(s, "bc"); send("char", s);
+      const atLast = w.elapsed(), shown = output.textContent;
+      clock = t0 + 7000; await tick();
+      const waiting = w.elapsed(), still = output.textContent;
+      const ended = IV.applyChar(s, "\n"); send("end", ended);
+      const p = first(eq(late, 70, "the clock is read before the page draws"), eq(atLast, 2000, "elapsed at the last key"), eq(shown, "0:02,0", "time at the last key"), eq(waiting, 2000, "stands still when all is typed"), eq(still, "0:02,0", "shown while it waits"),
+        eq(ended.done, true, "Enter finishes"), eq(w.elapsed(), 2000, "Enter adds no time"), eq(output.textContent, "0:02,0", "final time"));
+      if (p) return p;
+
+      send("new", start);
+      const t1 = clock;
+      s = enter(start, "a"); send("char", s);
+      clock = t1 + 1000; s = enter(s, "bx"); send("char", s);
+      clock = t1 + 4000; s = IV.applyBackspace(s); send("backspace", s);
+      clock = t1 + 5000; await tick();
+      const again = w.elapsed(), running = output.textContent;
+      clock = t1 + 6000; s = enter(s, "c"); send("char", s);
+      return first(eq(again, 5000, "Backspace: runs again since the first key"), eq(running, "0:05", "no tenths while it runs"), eq(s.done, true, "done"), eq(w.elapsed(), 6000, "elapsed after the correction"), eq(output.textContent, "0:06,0", "final time after the correction"));
+    } finally { document.removeEventListener("sk:typingchange", slow); }
+  });
+
+  check("tooltip.place", () => {
+    const view = { width: 1000, height: 600 }, at = (left, top, width, height, w, h) => { const r = TIP.place({ left, top, width, height }, { width: w, height: h }, view); return `${r.left},${r.top}`; };
+    return first(eq(at(100, 200, 50, 20, 80, 30), "85,164", "centred above"), eq(at(0, 200, 20, 20, 200, 30), "8,164", "left edge"), eq(at(960, 200, 40, 20, 200, 30), "792,164", "right edge"),
+      eq(at(100, 10, 50, 20, 80, 30), "85,36", "below when there is no room above"), eq(at(100, 40, 50, 20, 80, 30), "85,4", "just enough room above"), eq(at(100, 200, 50, 20, 1200, 30), "8,164", "too wide"));
+  });
+
+  await checkAsync("tooltip: show and hide", async () => {
+    const root = el("div"), tip = el("div"), wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+    const a = root.appendChild(document.createElement("div")), inner = a.appendChild(document.createElement("span")), b = root.appendChild(document.createElement("div")), none = root.appendChild(document.createElement("div"));
+    a.setAttribute("data-tip", "prvi"); b.setAttribute("data-tip", "drugi"); none.setAttribute("data-tip", "");
+    tip.hidden = true;
+    TIP.init({ root: null, tip }); TIP.init({ root });
+    TIP.init({ root, tip });
+    const fire = (node, type, init) => node.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: "mouse", relatedTarget: root, ...init }));
+    const now = () => (tip.hidden ? "-" : tip.textContent), seen = [];
+    const log = async (ms) => { await wait(ms); seen.push(now()); };
+    fire(inner, "pointerover"); await log(200); await log(400);
+    fire(b, "pointerover"); await log(0); await log(600);
+    fire(none, "pointerover"); await log(0);
+    fire(a, "pointerover"); await wait(600); fire(a, "pointerdown"); await log(0); fire(a, "pointerup"); fire(inner, "pointerover"); await log(600);
+    fire(none, "pointerover"); fire(a, "pointerover"); await log(600);
+    document.dispatchEvent(new CustomEvent("sk:typingchange", { detail: { kind: "char", key: null, session: IV.createSession("a", "strict") } })); await log(0);
+    fire(b, "pointerover", { pointerType: "touch" }); await log(600);
+    fire(none, "pointerover"); fire(b, "pointerover"); await wait(600); fire(b, "pointerout", { relatedTarget: null }); await log(0);
+    fire(a, "pointerover"); await wait(100); fire(none, "pointerover"); await log(600);
+    return eq(seen.join(), "-,prvi,-,drugi,-,-,-,prvi,-,-,-,-", "after 200 ms, after 600 ms, next at once, next later, no text, press, same element again, back again, typing, touch, window left, only passing");
   });
 
   check("translations", () => {
