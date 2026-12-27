@@ -11,6 +11,17 @@ window.addEventListener("load", async function () {
     results.push([!problem, name, problem]);
   }
 
+  // Records sounds instead of playing them: 1400 Hz = key, 220 Hz = error.
+  const sounds = [];
+  window.AudioContext = class {
+    constructor() { this.currentTime = 0; this.state = "running"; this.destination = {}; }
+    resume() { return Promise.resolve(); }
+    createOscillator() { let f = 0; return { connect: (n) => n, start: () => sounds.push(f), stop() {}, frequency: { setValueAtTime: (v) => { f = v; }, exponentialRampToValueAtTime() {} } }; }
+    createGain() { return { connect: (n) => n, gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} } }; }
+  };
+  const heard = () => sounds.splice(0).join();
+  const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
   const panel = $("sk-text-panel"), display = $("sk-text-display"), kb = $("sk-keyboard"), mode = $("sk-select-typing-mode");
   const S = window.SK.registry.getLanguage("hr").strings, text = [...S["text.sample"]], N = text.length, LENGTH = 154;
   const index = window.SK.keyboardMapper.buildCharIndex(window.SK.keyboardMapper.loadLayout("hr-qwertz-iso"));
@@ -58,7 +69,7 @@ window.addEventListener("load", async function () {
     return first(eq(document.documentElement.dataset.skReady, "true", "ready"), eq($("sk-status").textContent.trim(), "", "status line"),
       eq($("sk-text-length").value, "100", "default length"), eq(n >= 80 && n <= 120, true, `length in range (${n})`), eq($("sk-text-info").textContent.trim(), `${t.name} (${n})`, "text info"),
       eq(display.children.length, [...shown].length, "cells"), eq(has(0, "current"), true, "cursor on the first character"), eq(progress(), `0 / ${[...shown].length}`, "progress"), eq(errors(), "0", "errors"),
-      eq(document.activeElement === panel, true, "panel is focused"), eq(hint(), "", "hint"), eq(mode.value, "strict", "default mode"), eq($("sk-load-info").textContent.trim(), "", "load info"),
+      eq(document.activeElement === panel, true, "panel is focused"), eq(hint(), "", "hint"), eq(mode.value, "strict", "default mode"), eq($("sk-load-info").textContent.trim(), "", "load info"), eq($("sk-time").textContent.trim(), "0:00", "time"), eq($("sk-volume").value, "50", "volume"),
       eq($("sk-mode-text").disabled, false, "mode button"), eq($("sk-mode-text").getAttribute("aria-pressed"), "true", "aria-pressed"),
       eq($("sk-mode-learning").disabled && $("sk-mode-computer").disabled, true, "other modes disabled"));
   });
@@ -174,6 +185,38 @@ window.addEventListener("load", async function () {
     const away = hint();
     panel.focus();
     return first(eq(away, S["hint.focus"], "after blur"), eq(hint(), "", "after focus"));
+  });
+
+  await check("sounds", () => {
+    $("sk-restart").click();
+    setMode("strict");
+    heard();
+    press("x", "KeyX"); const wrong = heard();
+    type("Go"); const right = heard();
+    press("Shift", "ShiftLeft"); press("r", "KeyR", { ctrlKey: true }); const none = heard();
+    $("sk-restart").click(); $("sk-new-text").click(); const buttons = heard();
+    setMode("free"); type("Gx"); press("Backspace", "Backspace"); const free = heard();
+    change($("sk-volume"), "0"); heard(); type("o"); const off = heard();
+    change($("sk-volume"), "80"); const sample = heard();
+    change($("sk-select-theme"), "dark"); change($("sk-select-theme"), "light"); const theme = heard();
+    return first(eq(wrong, "220", "wrong key"), eq(right, "1400,1400", "right keys"), eq(none, "", "Shift and Ctrl+R"), eq(buttons, "", "buttons"), eq(free, "1400,220,1400", "free mode with Backspace"),
+      eq(off, "", "volume 0"), eq(sample, "1400", "sample after a volume change"), eq(theme, "", "theme change"), eq(JSON.parse(localStorage.getItem("superkeyboard.v1.ui")).volume, 80, "stored volume"));
+  });
+
+  await check("stopwatch", async () => {
+    const time = () => $("sk-time").textContent.trim();
+    $("sk-restart").click();
+    const zero = time();
+    await wait(400);
+    const waiting = time();
+    type("G"); await wait(1300);
+    const running = time();
+    type(text.slice(1));
+    const end = time();
+    await wait(500);
+    const after = time();
+    $("sk-restart").click();
+    return first(eq(zero, "0:00", "restart"), eq(waiting, "0:00", "waits for the first key"), eq(running, "0:01", "runs"), eq(/^0:0\d,\d$/.test(end), true, "final time with tenths: " + end), eq(after, end, "stopped"), eq(time(), "0:00", "new attempt"));
   });
 
   await check("mode is stored", () => eq(JSON.parse(localStorage.getItem("superkeyboard.v1.typing")).typingMode, "free", "typingMode"));

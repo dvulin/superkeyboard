@@ -45,12 +45,12 @@
   const saved = ALL_KEYS.map((k) => localStorage.getItem(k));
   const reset = () => ALL_KEYS.forEach((k) => localStorage.removeItem(k));
   const SK = window.SK || {};
-  const KM = SK.keyboardMapper || {}, I18 = SK.i18nThemes || {}, IV = SK.inputValidator || {}, LA = SK.lookaheadEngine || {}, TV = SK.textView || {}, TL = SK.scoringStorage || {};
+  const KM = SK.keyboardMapper || {}, I18 = SK.i18nThemes || {}, IV = SK.inputValidator || {}, LA = SK.lookaheadEngine || {}, TV = SK.textView || {}, TL = SK.scoringStorage || {}, SND = SK.sound || {};
 
   check("all scripts load without errors", () => window.__loadErrors.join("; "));
 
   check("SK has exactly the contract properties", () =>
-    eq(Object.keys(SK).sort().join(), "errors,i18nThemes,inputValidator,keyboardMapper,lookaheadEngine,registry,scoringStorage,storage,textView", "keys of SK"));
+    eq(Object.keys(SK).sort().join(), "errors,i18nThemes,inputValidator,keyboardMapper,lookaheadEngine,registry,scoringStorage,sound,storage,textView", "keys of SK"));
 
   check("canonical layout is valid", () => {
     const L = KM.loadLayout("hr-qwertz-iso");
@@ -411,7 +411,7 @@
     const got = (random, last) => { const p = TL.pickText([...T, ...bad], 100, idx, last, () => random); return `${p.name},${p.length},${p.inRange}`; };
     const far = TL.pickText(T, 1000, idx, null);
     return first(eq([0, 0.34, 0.99].map((x) => got(x, null)).join(";"), "b,80,true;c,100,true;d,120,true", "range of 20%"), eq(got(0, "b"), "c,100,true", "not the last text again"),
-      eq(TL.pickText([T[2]], 100, idx, "c").name, "c", "the only text"), eq(`${far.name},${far.inRange}`, "e,false", "nearest"), eq(TL.pickText(bad, 100, idx, null), null, "none"));
+      eq(TL.pickText([T[2]], 100, idx, "c").name, "c", "the only text"), eq((TL.pickText([T[2], { name: "c", text: "b".repeat(90) }], 100, idx, "c", () => 0) || {}).name, "c", "two texts with the same name"), eq(`${far.name},${far.inRange}`, "e,false", "nearest"), eq(TL.pickText(bad, 100, idx, null), null, "none"));
   });
 
   await checkAsync("readFolder", async () => {
@@ -469,6 +469,104 @@
     TL.init({ lengthInput, folderInput: el("input"), newText: el("button"), getIndex: () => idx });
     document.removeEventListener("sk:textchange", h);
     return first(eq(lengthInput.value, "300", "length"), eq(`${seen[0].name},${seen[0].inRange}`, "moj.txt,false", "nearest stored text"));
+  });
+
+  check("sk:typingchange kind", () => {
+    reset();
+    const t = newTyping("ab"), kinds = () => t.seen.splice(0).map((d) => d.kind).join();
+    try {
+      const a = kinds();
+      t.press("x", "KeyX"); t.press("a", "KeyA"); const b = kinds();
+      t.restart.click(); t.ctl.setText("abc"); change(t.modeSelect, "free"); const c = kinds();
+      t.press("x", "KeyX"); t.press("Backspace", "Backspace"); t.press("x", "KeyX"); t.press("b", "KeyB"); t.press("c", "KeyC"); t.press("Enter", "Enter"); const d = kinds();
+      return first(eq(a, "new", "init"), eq(b, "char,char", "strict keys"), eq(c, "new,new,new", "restart, setText, mode"), eq(d, "char,backspace,char,char,char,end", "free keys"));
+    } finally { t.end(); }
+  });
+
+  check("follow moves only when the cursor leaves the middle half", () => {
+    const boxEl = document.body.appendChild(document.createElement("div")), p = boxEl.appendChild(document.createElement("p"));
+    boxEl.style.cssText = "position:absolute;left:0;top:0;width:200px;height:400px;overflow-y:auto;font:16px/30px monospace";
+    p.style.margin = "0";
+    const text = "abcd efgh ".repeat(80).trim();
+    let s = IV.createSession(text, "strict"), moves = 0, lines = 0, hidden = 0, top = null, scroll = 0;
+    for (const c of text) {
+      s = IV.applyChar(s, c);
+      TV.render(s, p); TV.follow(p, boxEl);
+      const cur = p.querySelector(".sk-cell--current");
+      if (!cur) break;
+      const y = cur.offsetTop, r = cur.getBoundingClientRect(), b = boxEl.getBoundingClientRect();
+      if (y !== top) { lines++; top = y; }
+      if (boxEl.scrollTop !== scroll) { moves++; scroll = boxEl.scrollTop; }
+      if (r.top < b.top - 1 || r.bottom > b.bottom + 1) hidden++;
+    }
+    boxEl.remove();
+    return first(eq(hidden, 0, "cursor always visible"), eq(moves > 0, true, "scrolls"), eq(moves <= lines / 2, true, `${moves} moves for ${lines} lines`));
+  });
+
+  check("sound", () => {
+    const made = [], amps = [], Real = window.AudioContext;
+    const param = (log) => ({ setValueAtTime: (v, t) => log.push(["set", v, t]), exponentialRampToValueAtTime: (v, t) => log.push(["ramp", v, t]) });
+    let contexts = 0;
+    window.AudioContext = class {
+      constructor() { contexts++; this.currentTime = 10; this.state = "running"; this.destination = {}; }
+      resume() { return Promise.resolve(); }
+      createOscillator() { const o = { f: [], connect: (n) => n, start: (t) => { o.on = t; }, stop: (t) => { o.off = t; } }; o.frequency = param(o.f); made.push(o); return o; }
+      createGain() { const g = { g: [], connect: (n) => n }; g.gain = param(g.g); amps.push(g.g); return g; }
+    };
+    const near = (a, b) => Math.abs(a - b) < 1e-6;
+    try {
+      SND.setVolume(0); SND.play("key");
+      const p = first(eq(contexts, 0, "no context at volume 0"), eq(made.length, 0, "silent at volume 0"));
+      if (p) return p;
+      SND.setVolume(100); SND.play("key"); SND.play("nope"); SND.play("error"); SND.setVolume(50); SND.setVolume("x"); SND.play("error");
+      const [k, e] = made, peaks = amps.map((a) => Math.max(...a.map((x) => x[1])));
+      return first(eq(contexts, 1, "contexts"), eq(made.length, 3, "sounds"), eq(k.type + e.type, "triangletriangle", "type"), eq([k.f[0][1], k.f[1][1], e.f[0][1], e.f[1][1]].join(), "1400,700,220,150", "frequencies"),
+        eq(peaks.length === 3 && near(peaks[0], 0.25) && near(peaks[1], 0.5) && near(peaks[2], 0.25), true, "gain follows the volume: " + peaks.join()), eq(k.on, 10, "start"), eq(near(k.off, 10.05) && near(e.off, 10.21), true, "stop"));
+    } finally { window.AudioContext = Real; }
+  });
+
+  check("volume", () => {
+    reset();
+    const range = () => { const i = el("input"); i.type = "range"; i.min = 0; i.max = 100; i.step = 10; return i; };
+    const c = { ...newControls(), volume: range() };
+    I18.init({ root: el("div"), controls: c });
+    const p = first(eq(c.volume.value, "50", "default"), eq(I18.getUiState().volume, 50, "state"), eq(I18.applyVolume(140), 100, "upper limit"), eq(I18.applyVolume(-3), 0, "lower limit"));
+    if (p) return p;
+    const d = once("sk:uichange", () => change(c.volume, "20"));
+    const q = first(eq(d && d.volume, 20, "sk:uichange"), eq(JSON.parse(localStorage.getItem(UI_KEY)).volume, 20, "stored"));
+    if (q) return q;
+    const c2 = { ...newControls(), volume: range() };
+    I18.init({ root: el("div"), controls: c2 });
+    const r = eq(c2.volume.value, "20", "restored");
+    if (r) return r;
+    errors.length = 0;
+    localStorage.setItem(UI_KEY, '{"schemaVersion":1,"lang":"hr","themeId":"dark","fontId":"sans","fontSizePx":20}');
+    I18.init({ root: el("div"), controls: newControls() });
+    return first(eq(I18.getUiState().volume, 50, "older stored state"), eq(I18.getUiState().themeId, "dark", "other fields"), eq(codes(), "", "errors"));
+  });
+
+  check("formatTime", () => first(...[[0, "0:00"], [999, "0:00"], [65000, "1:05"], [754999, "12:34"], [-5, "0:00"], [NaN, "0:00"]].map(([ms, want]) => eq(TL.formatTime(ms), want, String(ms))),
+    eq(TL.formatTime(42390, true), "0:42,3", "tenths"), eq(TL.formatTime(60000, true), "1:00,0", "tenths at a full minute")));
+
+  await checkAsync("stopwatch", async () => {
+    let clock = 5000;
+    const output = el("span"), w = TL.initStopwatch({ output, now: () => clock });
+    const send = (kind, done) => document.dispatchEvent(new CustomEvent("sk:typingchange", { detail: { kind, key: null, session: { done: !!done, typed: [], chars: ["a"], errors: 0 } } }));
+    const tick = () => new Promise((ok) => setTimeout(ok, 450));
+    const p = first(eq(output.textContent, "0:00", "start"), eq(w.elapsed(), 0, "elapsed at the start"));
+    if (p) return p;
+    send("new"); clock += 3000; await tick();
+    const a = output.textContent;
+    send("char"); clock += 2500; await tick();
+    const b = output.textContent;
+    send("backspace"); send("char"); clock += 60000; await tick();
+    const c = output.textContent;
+    clock += 400; send("char", true);
+    const d = output.textContent;
+    clock += 9000; await tick();
+    const e = output.textContent, el1 = w.elapsed();
+    send("new");
+    return first(eq(a, "0:00", "waits for the first character"), eq(b, "0:02", "runs"), eq(c, "1:02", "Backspace does not reset it"), eq(d, "1:02,9", "final time"), eq(e, "1:02,9", "stopped"), eq(el1, 62900, "elapsed"), eq(output.textContent, "0:00", "new text"), eq(w.elapsed(), 0, "elapsed after new"));
   });
 
   check("translations", () => {
