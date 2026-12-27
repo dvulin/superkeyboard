@@ -621,9 +621,6 @@
 
   function onLayoutChange(select) {
     var id = typeof select.value === "string" ? select.value : "";
-    if (id === "" || id === currentLayoutId) {
-      return;
-    }
     var prevId = currentLayoutId;
 
     var layout;
