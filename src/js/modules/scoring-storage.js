@@ -60,6 +60,11 @@
     return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
   }
 
+  /** Two digits, zero padded on the left. */
+  function pad2(n) {
+    return n < 10 ? "0" + n : String(n);
+  }
+
   function dispatchTextChange(picked) {
     document.dispatchEvent(new CustomEvent("sk:textchange", { detail: picked }));
   }
@@ -259,9 +264,10 @@
    * Uses only non-empty texts with only typable characters; none -> null.
    * In range: 0.8 * length <= countChars(text) <= 1.2 * length. With
    * in-range texts: leave out lastName when there is more than one, then
-   * index Math.floor(random() * count); inRange: true. Otherwise the
-   * text with the smallest difference to length, first on a tie;
-   * inRange: false (§12.2). Pure.
+   * index Math.floor(random() * count); inRange: true. If every in-range
+   * text is called lastName, choose among all of them instead of returning
+   * null (§8.3). Otherwise the text with the smallest difference to length,
+   * first on a tie; inRange: false (§12.2). Pure.
    * @param {Array} texts Text[]
    * @param {number} length
    * @param {Object} index character index of the keyboard
@@ -316,6 +322,9 @@
     }
 
     if (inRange.length > 0) {
+      // Leave out lastName when there is more than one, unless every
+      // in-range text is called lastName (same file name in different
+      // subfolders) - then choose among all of them (§8.3).
       if (inRange.length > 1 && typeof lastName === "string" && lastName !== "") {
         var kept = [];
         for (var b = 0; b < inRange.length; b += 1) {
@@ -323,10 +332,9 @@
             kept.push(inRange[b]);
           }
         }
-        inRange = kept;
-      }
-      if (inRange.length === 0) {
-        return null;
+        if (kept.length > 0) {
+          inRange = kept;
+        }
       }
       var pos = Math.floor(random() * inRange.length);
       if (pos < 0 || pos >= inRange.length) {
@@ -346,6 +354,35 @@
       }
     }
     return { name: best.name, text: best.text, length: best.n, inRange: false };
+  }
+
+  /**
+   * Pure time formatting (§8.1). `m:ss` rounded down, e.g. `0:00`, `1:05`,
+   * `12:34`. With `tenths`: `m:ss,d` (comma), also rounded down, e.g.
+   * `0:42,3`. Negative, not a number or not finite -> like 0.
+   * @param {*} ms milliseconds
+   * @param {boolean} [tenths]
+   * @returns {string}
+   */
+  function formatTime(ms, tenths) {
+    var value;
+    if (typeof ms !== "number" || !isFinite(ms) || ms < 0) {
+      value = 0;
+    } else {
+      value = ms;
+    }
+    if (tenths) {
+      var totalTenths = Math.floor(value / 100);
+      var d = totalTenths % 10;
+      var totalSec = Math.floor(totalTenths / 10);
+      var minT = Math.floor(totalSec / 60);
+      var secT = totalSec % 60;
+      return minT + ":" + pad2(secT) + "," + d;
+    }
+    var totalSeconds = Math.floor(value / 1000);
+    var min = Math.floor(totalSeconds / 60);
+    var sec = totalSeconds % 60;
+    return min + ":" + pad2(sec);
   }
 
   /**
@@ -477,6 +514,134 @@
     pickAndDispatch();
   }
 
+  /**
+   * Stopwatch (§8.1, §8.2). Shows `0:00` in `output.textContent` and
+   * listens to `sk:typingchange` on `document`:
+   *   - kind "new":    stop, set to 0, show `0:00`
+   *   - kind "char":   if at 0 and not running: start (first char, any)
+   *   - any:           if session.done is true: stop, show the final time
+   *                    with tenths
+   * While it runs, `output` is refreshed every 200 ms without tenths; the
+   * interval is cleared when it stops. Backspace and settings changes do not
+   * stop it; it never pauses on focus loss. Elapsed is the difference of two
+   * `now()` values, and `elapsed()` also answers after the end.
+   * @param {{output: Element, now?: Function}} options
+   * @returns {{elapsed: () => number}}
+   */
+  function initStopwatch(options) {
+    var opts = (options !== null && typeof options === "object") ? options : {};
+    var output = (opts.output !== null && typeof opts.output === "object") ? opts.output : null;
+    var nowFn;
+    if (typeof opts.now === "function") {
+      nowFn = opts.now;
+    } else {
+      nowFn = function () {
+        return performance.now();
+      };
+    }
+
+    var running = false;
+    var startStamp = null;
+    var endStamp = null;
+    var timer = null;
+
+    function currentNow() {
+      try {
+        var v = nowFn();
+        return (typeof v === "number" && isFinite(v)) ? v : 0;
+      } catch (e) {
+        return 0;
+      }
+    }
+
+    function elapsed() {
+      if (startStamp === null) {
+        return 0;
+      }
+      var end = running ? currentNow() : endStamp;
+      if (end === null) {
+        return 0;
+      }
+      var ms = end - startStamp;
+      return ms > 0 ? ms : 0;
+    }
+
+    function show(text) {
+      if (output === null || typeof output !== "object") {
+        return;
+      }
+      try {
+        output.textContent = text;
+      } catch (e) {
+        /* output does not accept textContent */
+      }
+    }
+
+    function refresh() {
+      show(formatTime(elapsed(), false));
+    }
+
+    function stop() {
+      if (running) {
+        running = false;
+        endStamp = currentNow();
+      }
+      if (timer !== null) {
+        clearInterval(timer);
+        timer = null;
+      }
+    }
+
+    function start() {
+      if (running) {
+        return;
+      }
+      running = true;
+      startStamp = currentNow();
+      endStamp = null;
+      if (timer !== null) {
+        clearInterval(timer);
+        timer = null;
+      }
+      timer = setInterval(refresh, 200);
+      refresh();
+    }
+
+    function reset() {
+      stop();
+      startStamp = null;
+      endStamp = null;
+      show("0:00");
+    }
+
+    function onTypingChange(event) {
+      var detail = (event !== null && event.detail !== null && typeof event.detail === "object") ? event.detail : null;
+      var kind = (detail !== null && typeof detail.kind === "string") ? detail.kind : null;
+      var session = (detail !== null && detail.session !== null && typeof detail.session === "object") ? detail.session : null;
+      var done = (session !== null && session.done === true);
+
+      if (kind === "new") {
+        reset();
+      } else if (kind === "char") {
+        if (elapsed() === 0 && !running) {
+          start();
+        }
+      }
+
+      if (done) {
+        stop();
+        show(formatTime(elapsed(), true));
+      }
+    }
+
+    show("0:00");
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      document.addEventListener("sk:typingchange", onTypingChange);
+    }
+
+    return { elapsed: elapsed };
+  }
+
   SK.scoringStorage = {
     countChars: countChars,
     cleanText: cleanText,
@@ -484,6 +649,8 @@
     readFolder: readFolder,
     pickText: pickText,
     library: library,
+    formatTime: formatTime,
+    initStopwatch: initStopwatch,
     init: init
   };
 })(window.SK = window.SK || {});
