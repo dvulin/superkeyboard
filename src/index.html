@@ -60,6 +60,9 @@
       <button type="button" id="sk-font-increase" data-i18n-attr="aria-label:settings.fontIncrease">A+</button>
       <output id="sk-font-size"></output>
     </div>
+
+    <label for="sk-volume" data-i18n="settings.volume"></label>
+    <input type="range" id="sk-volume" min="0" max="100" step="10">
   </section>
 
   <section id="sk-text-panel" tabindex="0" data-i18n-attr="aria-label:text.region">
@@ -67,6 +70,8 @@
   </section>
 
   <div id="sk-typing-bar">
+    <span data-i18n="typing.time"></span>
+    <span id="sk-time" role="timer"></span>
     <label for="sk-progress" data-i18n="typing.progress"></label>
     <output id="sk-progress"></output>
     <label for="sk-errors" data-i18n="typing.errors"></label>
@@ -89,6 +94,7 @@
   <script defer src="js/core/errors.js"></script>
   <script defer src="js/core/storage.js"></script>
   <script defer src="js/core/text-view.js"></script>
+  <script defer src="js/core/sound.js"></script>
   <script defer src="data/keyboards/hr-qwertz-iso.js"></script>
   <script defer src="data/i18n/hr.js"></script>
   <script defer src="data/texts/hr.js"></script>
