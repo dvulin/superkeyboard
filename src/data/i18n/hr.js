@@ -31,6 +31,7 @@ SK.registry.addLanguage(
     "typing.free": "Slobodni",
     "typing.time": "Vrijeme",
     "typing.progress": "Znakovi",
+    "typing.cps": "CPS",
     "typing.errors": "Greške",
     "typing.restart": "Ispočetka",
     "hint.focus": "Klikni na tekst za nastavak tipkanja.",
