@@ -1,8 +1,8 @@
-# Task v0.1 — Project skeleton, HR QWERTZ layout, UI shell
+# Task v0.2 — First real typing: two typing modes, lookahead, own texts
 
-- **Status:** `ACCEPTED`
-- **Branch:** `feat/v0.1-skeleton`
-- **Modules in scope:** `keyboard-mapper`, `i18n-themes`
+- **Status:** `APPROVED`
+- **Branch:** `feat/v0.2-typing`
+- **Modules in scope:** `input-validator` (new), `lookahead-engine` (new), `scoring-storage` (new, text library only), `keyboard-mapper` (keyboard size)
 - **Precedence:** `AGENTS.md` > this spec > `tasks/plan.json`
 
 Status values, set only by the project manager after the owner decides: `DRAFT` (nothing runs) → `APPROVED` (Checkpoint A passed, agents run) → `ACCEPTED` (Checkpoint B passed, branch is merged).
@@ -11,37 +11,32 @@ Status values, set only by the project manager after the owner decides: `DRAFT` 
 
 **In scope**
 
-1. Folder structure (§4).
-2. Keyboard layout JSON schema v1 and the canonical Croatian QWERTZ ISO layout (§5).
-3. Static UI shell: header, mode buttons (inactive), settings bar, text panel, SVG keyboard, status line (§6).
-4. Contracts and implementation of `keyboard-mapper` (§9) and `i18n-themes` (§10).
+1. Typing a text in the mode "Prepisivanje", with two typing modes, `strict` and `free` (§5).
+2. Marks on the given text: typed, wrong, current (§10). No separate box for typed text.
+3. Lookahead: the next three keys on the keyboard at 100%, 50% and 25%, plus a mark on a wrongly pressed key (§9).
+4. Progress, error count, restart button, one-line hint (§6).
+5. Texts: 14 built-in texts, own `.txt` files read from a folder the player chooses, random choice by number of characters ±20% (§12).
+6. New page layout: large text field, smaller keyboard at the bottom, adjustable keyboard size (§6, §9.2).
+7. Layout fixes: larger AltGr legends, a gap between Enter and its neighbour, font size controls that stay on one line (§6, §7).
 
 **Out of scope — do not implement, stub, or add dependencies for**
 
-- Scoring, WPM/CPS, records; sound and volume; keyboard mapping from an image.
-- `input-validator` (no `keydown`/`keyup` listeners anywhere), `lookahead-engine`, `scoring-storage`.
-- EN/DE/ES language packs, layout editor, custom colour pickers, text length and scroll speed, hand overlay.
+- Time, speed (WPM/CPS), records, sound, editing texts in the game, choosing one text by name.
+- The modes "Učenje" and "Prečaci" (their buttons stay `disabled`), the hand overlay, a setting for the number of lookahead keys.
 
 ## 2. Execution rules
 
-- Roles: `planner` → `worker` → `validator`, defined in the repo-root `opencode.json`. Providers and endpoints come from the global OpenCode config. Never copy model names or endpoints into any other file. No fallback to cloud models.
-- `tools/pipeline.py` (the runner) starts the agents, runs all checks, and does all git work, commits and `reports/` entries. Agents never run git and never write to `reports/`, except the validator's summary.
-- A worker edits only the files listed in its step.
-- Text files: UTF-8 without BOM, LF.
-- Runtime code: vanilla HTML/CSS/JS. No npm, no build step, no framework, no CDN, no web fonts, no external request.
-- No absolute or user-specific paths in any file.
+- Roles: `planner` → `worker` → `validator`, defined in the repo-root `opencode.json`. Never copy model names or endpoints into any other file. No fallback to cloud models.
+- `tools/pipeline.py` (the runner) starts the agents, runs all checks, and does all git work, commits and `reports/` entries.
+- A worker edits only the files listed in its step. Existing files are edited in place: keep everything this spec does not change.
+- Text files: UTF-8 without BOM, LF. Vanilla HTML/CSS/JS. No npm, no build step, no framework, no external request. No absolute paths.
 
-## 3. Architecture decisions
+## 3. Architecture
 
-| ID | Decision | Reason |
-|---|---|---|
-| AD-1 | The game runs by opening `src/index.html` through `file://`, from the first version on. JS files are classic scripts loaded with `<script defer>`. No ES modules, no `fetch()`, no service worker. | Release rule in `AGENTS.md`. What the owner approves is the final code; no conversion at the end. |
-| AD-2 | One global, `SK`. Each JS file is a strict-mode IIFE (wrapper below) that adds exactly one property: `registry`, `errors`, `storage`, `keyboardMapper` or `i18nThemes`. `app.js` adds none. | Module boundaries without a module loader. |
-| AD-3 | Data files are JS files that hold one strict-JSON object wrapped in a registration call (§5.3, §10.4). | `file://` cannot load `.json`; the object stays valid JSON for import, export and checking. |
-| AD-4 | Each module owns its own `localStorage` key through `SK.storage`. | `scoring-storage` does not exist yet and will reuse the helper. |
-| AD-5 | `keyboard-mapper` and `i18n-themes` never use each other and never look up elements by ID. `app.js` passes elements in; modules communicate through DOM events on `document`. | Modules stay replaceable. |
+These rules hold for all code:
 
-Wrapper for every JS file except the data files:
+- The game runs by opening `src/index.html` through `file://`. Classic scripts with `<script defer>`; no ES modules, no `fetch()`, no service worker.
+- One global, `SK`. Each JS file is a strict-mode IIFE that adds exactly one property. New in this task: `SK.textView`, `SK.inputValidator`, `SK.lookaheadEngine`, `SK.scoringStorage`. `app.js` adds none.
 
 ```js
 (function (SK) {
@@ -50,345 +45,328 @@ Wrapper for every JS file except the data files:
 })(window.SK = window.SK || {});
 ```
 
-## 4. Folder structure
+- Modules never use each other and never look up elements by ID. They may use `SK.storage`, `SK.registry` and `SK.errors`. `app.js` passes elements in and connects everything through DOM events on `document`.
+- A page on `file://` cannot read files by itself. Own texts come only through a file input that the player uses.
+- Session functions (§5.2) are pure: they return a new frozen object and never change their input.
+- Only `input-validator` listens to keyboard events.
+- Create DOM nodes with `createElement` and `textContent`. No `innerHTML`.
 
-```text
-specs/current_task.md                    this file
-specs/acceptance/contract-check.html     acceptance test, read-only for agents
-specs/acceptance/contract-check.js       acceptance test, read-only for agents
-tasks/plan.json                          planner
-reports/                                 runner and validator output, not in git
-skills/keyboard-mapper/CONTRACT.md       runner, extracted from this spec
-skills/i18n-themes/CONTRACT.md           runner, extracted from this spec
-tools/                                   runner and agent prompts, read-only for agents
-src/data/keyboards/hr-qwertz-iso.js      runner, copied from §5.3
-src/data/i18n/hr.js                      runner, copied from §10.4
-src/index.html                           worker
-src/css/themes.css                       worker: custom properties per theme
-src/css/base.css                         worker: page layout, controls
-src/css/keyboard.css                     worker: SVG key styles
-src/js/core/registry.js                  worker
-src/js/core/errors.js                    worker
-src/js/core/storage.js                   worker
-src/js/modules/keyboard-mapper.js        worker
-src/js/modules/i18n-themes.js            worker
-src/js/app.js                            worker: boot and wiring only
-```
-
-`src/` alone is the shippable game.
-
-Script order in `index.html`: `registry.js`, `errors.js`, `storage.js`, data files, `keyboard-mapper.js`, `i18n-themes.js`, `app.js`.
-
-`SK.registry` (`core/registry.js`):
+Existing APIs that `app.js` uses:
 
 ```js
-addKeyboard(layout)   // called by data files; never throws; no validation here
-addLanguage(pack)     // called by data files; never throws; no validation here
-keyboards()           // -> array of layouts in registration order
-languages()           // -> array of packs in registration order
-getKeyboard(id)       // -> layout | null
-getLanguage(lang)     // -> pack | null
+SK.i18nThemes.init({root, controls})             // unchanged
+SK.i18nThemes.t(key)                             // -> string
+SK.keyboardMapper.init({host, select, sizeSelect})  // -> {layout, charIndex}; both null if loading failed; sizeSelect is new (§9.2)
+SK.keyboardMapper.loadLayout(id)                 // -> layout; throws SkError
+SK.keyboardMapper.buildCharIndex(layout)         // -> Map<char, {code, level, modifiers}>; modifiers: [] | ["Shift"] | ["AltGr"]
+SK.storage.readState(key, fields)                // fields: {name: {default, isValid}} -> object with every field set
+SK.storage.writeState(key, state)                // adds schemaVersion: 1 -> boolean
+SK.errors.reportError(err)
 ```
 
-Adding a keyboard or a language later takes one data file and one `<script>` tag, with no change to a module.
+Existing events on `document`: `sk:languagechange` `{lang}`, `sk:uichange`, `sk:layoutchange` `{layoutId}`, `sk:error`. After `sk:layoutchange` the keyboard SVG is a new one, without any marks.
 
-## 5. Keyboard layout schema v1
+## 4. Files
 
-### 5.1 Fields
+```text
+src/data/i18n/hr.js                      runner, copied from §13; workers do not edit it
+src/data/texts/hr.js                     runner, copied from §13; workers do not edit it
+src/texts/primjer-*.txt                  the same built-in texts as files; workers do not edit them
+src/index.html                           worker, edit: §6
+src/css/themes.css                       worker, edit: §7
+src/css/base.css                         worker, edit: §6, §7
+src/css/keyboard.css                     worker, edit: §7
+src/js/core/registry.js                  worker, edit: two functions, below
+src/js/core/storage.js                   worker, edit: one rule, §8
+src/js/core/text-view.js                 worker, new: §10
+src/js/modules/input-validator.js        worker, new: §5, §8
+src/js/modules/lookahead-engine.js       worker, new: §9
+src/js/modules/scoring-storage.js        worker, new: §8, §12
+src/js/modules/keyboard-mapper.js        worker, edit: Enter key path §7, keyboard size §8, §9.2
+src/js/app.js                            worker, edit: §11
+```
 
-Layout object:
+Script order in `index.html`: `registry.js`, `errors.js`, `storage.js`, `text-view.js`, data files (keyboard, language, texts), `keyboard-mapper.js`, `i18n-themes.js`, `input-validator.js`, `lookahead-engine.js`, `scoring-storage.js`, `app.js`.
 
-| Field | Type | Rule |
+New in `SK.registry`:
+
+```js
+addTexts(list)   // called by data files with an array of {name, text}; never throws
+texts()          // -> array of all registered {name, text} in registration order
+```
+
+## 5. Module contract: `input-validator`
+
+### 5.1 `SK.inputValidator`
+
+```js
+createSession(text, typingMode)              // -> Session
+applyChar(session, char)                     // -> Session
+applyBackspace(session)                      // -> Session
+readKey(event)                               // -> {type: "char", char} | {type: "backspace"} | {type: "ignore"} | null
+init({panel, modeSelect, restart, text})     // -> {getSession(), setText(text)}
+```
+
+`Session` (frozen, arrays frozen too):
+
+| Field | Type | Meaning |
 |---|---|---|
-| `schemaVersion` | integer | exactly `1` |
-| `id` | string | `^[a-z0-9-]+$`, equals the data file name without extension |
-| `name` | string | shown in the keyboard menu |
-| `lang` | string | `^[a-z]{2}$` |
-| `standard` | string | `ISO`, `ANSI` or `other` |
-| `grid` | object | `cols`, `rows`: numbers > 0, in key units |
-| `keys` | array | at least one key object |
+| `chars` | string[] | the text, NFC-normalised, one code point per entry |
+| `typingMode` | string | `strict` or `free`; `createSession` treats anything else as `strict` |
+| `typed` | string[] | characters entered so far; `typed.length` is the position |
+| `rejected` | string \| null | `strict` only: the wrong character last pressed at this position |
+| `errors` | integer | see below |
+| `done` | boolean | the text is finished; an empty text is finished at once |
 
-Key object:
+### 5.2 Rules
 
-| Field | Required | Type | Rule |
-|---|---|---|---|
-| `code` | yes | string | `KeyboardEvent.code` (physical position), unique in the layout |
-| `x`, `y`, `w`, `h` | yes | number | key units; origin top left; `x`,`y` ≥ 0; `w`,`h` > 0 |
-| `role` | yes | string | `char`, `modifier` or `control` |
-| `finger` | yes | string | `L5 L4 L3 L2 T R2 R3 R4 R5` (5 = little finger, 2 = index, T = thumb). Data only; not rendered in v0.1 |
-| `shape` | no | string | `rect` (default) or `iso-enter` |
-| `label` | no | string | fixed legend; overrides legends derived from `levels` |
-| `levels` | if `role` is `char` | object | `base` required; `shift`, `altgr` optional; each value is one NFC code point |
-| `dead` | no | array | names of levels that are dead keys |
-| `homing` | no | boolean | `true` on F and J |
+`applyChar` first normalises `char` to NFC. If `done`, it returns the same session object.
 
-`code` is positional: on this layout `KeyY` types `z` and `KeyZ` types `y`.
+| | `strict` | `free` |
+|---|---|---|
+| right character | append to `typed`, `rejected = null` | append to `typed` |
+| wrong character | position stays, `rejected = char`, `errors + 1` | append to `typed` |
+| `errors` | number of wrong key presses; never goes down | number of positions where `typed[i] !== chars[i]`; a corrected error disappears |
+| `done` | when `typed.length === chars.length` | when `typed.length === chars.length` and `errors === 0` |
 
-### 5.2 Validation rules
+`free`, all characters typed but `errors > 0`: `applyChar(session, "\n")` sets `done = true`; every other character returns the same session object.
 
-| Rule | Check |
-|---|---|
-| V1 | `schemaVersion` is 1 |
-| V2 | layout fields match §5.1 |
-| V3 | every `code` is a non-empty string and unique |
-| V4 | `x`, `y` ≥ 0; `w`, `h` > 0; `x + w ≤ grid.cols`; `y + h ≤ grid.rows` (tolerance 1e-6) |
-| V5 | keys do not overlap (tolerance 1e-6). `iso-enter` counts as two rectangles: `(x, y, w, h/2)` and `(x+0.25, y+h/2, w−0.25, h/2)` |
-| V6 | `role`, `finger`, `shape` are allowed values |
-| V7 | `role: "char"` has `levels.base` |
-| V8 | level names are only `base`, `shift`, `altgr`; every value is exactly one code point and equal to its NFC form |
-| V9 | every entry in `dead` names a level that the key has |
+`applyBackspace`: in `strict`, when `done`, or at position 0 it returns the same session object. In `free` it removes the last entry of `typed` and recomputes `errors`.
 
-### 5.3 Canonical data
+### 5.3 `readKey(event)`
 
-Written by the runner; workers do not edit it. Source: Windows layout KBDCR (Croatian/Slovenian). Code points that must not be confused: `đ` U+0111 and `Đ` U+0110 (not `ð` U+00F0 / `Ð` U+00D0).
+First matching rule applies:
 
-```js file=src/data/keyboards/hr-qwertz-iso.js
-SK.registry.addKeyboard(
-{
-  "schemaVersion": 1,
-  "id": "hr-qwertz-iso",
-  "name": "Hrvatska QWERTZ (ISO)",
-  "lang": "hr",
-  "standard": "ISO",
-  "grid": {"cols": 15, "rows": 5},
-  "keys": [
-    {"code": "Backquote", "x": 0, "y": 0, "w": 1, "h": 1, "role": "char", "finger": "L5", "levels": {"base": "¸", "shift": "¨"}, "dead": ["base", "shift"]},
-    {"code": "Digit1", "x": 1, "y": 0, "w": 1, "h": 1, "role": "char", "finger": "L5", "levels": {"base": "1", "shift": "!", "altgr": "~"}},
-    {"code": "Digit2", "x": 2, "y": 0, "w": 1, "h": 1, "role": "char", "finger": "L4", "levels": {"base": "2", "shift": "\"", "altgr": "ˇ"}, "dead": ["altgr"]},
-    {"code": "Digit3", "x": 3, "y": 0, "w": 1, "h": 1, "role": "char", "finger": "L3", "levels": {"base": "3", "shift": "#", "altgr": "^"}, "dead": ["altgr"]},
-    {"code": "Digit4", "x": 4, "y": 0, "w": 1, "h": 1, "role": "char", "finger": "L2", "levels": {"base": "4", "shift": "$", "altgr": "˘"}, "dead": ["altgr"]},
-    {"code": "Digit5", "x": 5, "y": 0, "w": 1, "h": 1, "role": "char", "finger": "L2", "levels": {"base": "5", "shift": "%", "altgr": "°"}, "dead": ["altgr"]},
-    {"code": "Digit6", "x": 6, "y": 0, "w": 1, "h": 1, "role": "char", "finger": "R2", "levels": {"base": "6", "shift": "&", "altgr": "˛"}, "dead": ["altgr"]},
-    {"code": "Digit7", "x": 7, "y": 0, "w": 1, "h": 1, "role": "char", "finger": "R2", "levels": {"base": "7", "shift": "/", "altgr": "`"}},
-    {"code": "Digit8", "x": 8, "y": 0, "w": 1, "h": 1, "role": "char", "finger": "R3", "levels": {"base": "8", "shift": "(", "altgr": "˙"}, "dead": ["altgr"]},
-    {"code": "Digit9", "x": 9, "y": 0, "w": 1, "h": 1, "role": "char", "finger": "R4", "levels": {"base": "9", "shift": ")", "altgr": "´"}, "dead": ["altgr"]},
-    {"code": "Digit0", "x": 10, "y": 0, "w": 1, "h": 1, "role": "char", "finger": "R5", "levels": {"base": "0", "shift": "=", "altgr": "˝"}, "dead": ["altgr"]},
-    {"code": "Minus", "x": 11, "y": 0, "w": 1, "h": 1, "role": "char", "finger": "R5", "levels": {"base": "'", "shift": "?", "altgr": "¨"}, "dead": ["altgr"]},
-    {"code": "Equal", "x": 12, "y": 0, "w": 1, "h": 1, "role": "char", "finger": "R5", "levels": {"base": "+", "shift": "*", "altgr": "¸"}, "dead": ["altgr"]},
-    {"code": "Backspace", "x": 13, "y": 0, "w": 2, "h": 1, "role": "control", "finger": "R5", "label": "Backspace"},
-    {"code": "Tab", "x": 0, "y": 1, "w": 1.5, "h": 1, "role": "control", "finger": "L5", "label": "Tab", "levels": {"base": "\t"}},
-    {"code": "KeyQ", "x": 1.5, "y": 1, "w": 1, "h": 1, "role": "char", "finger": "L5", "levels": {"base": "q", "shift": "Q", "altgr": "\\"}},
-    {"code": "KeyW", "x": 2.5, "y": 1, "w": 1, "h": 1, "role": "char", "finger": "L4", "levels": {"base": "w", "shift": "W", "altgr": "|"}},
-    {"code": "KeyE", "x": 3.5, "y": 1, "w": 1, "h": 1, "role": "char", "finger": "L3", "levels": {"base": "e", "shift": "E", "altgr": "€"}},
-    {"code": "KeyR", "x": 4.5, "y": 1, "w": 1, "h": 1, "role": "char", "finger": "L2", "levels": {"base": "r", "shift": "R"}},
-    {"code": "KeyT", "x": 5.5, "y": 1, "w": 1, "h": 1, "role": "char", "finger": "L2", "levels": {"base": "t", "shift": "T"}},
-    {"code": "KeyY", "x": 6.5, "y": 1, "w": 1, "h": 1, "role": "char", "finger": "R2", "levels": {"base": "z", "shift": "Z"}},
-    {"code": "KeyU", "x": 7.5, "y": 1, "w": 1, "h": 1, "role": "char", "finger": "R2", "levels": {"base": "u", "shift": "U"}},
-    {"code": "KeyI", "x": 8.5, "y": 1, "w": 1, "h": 1, "role": "char", "finger": "R3", "levels": {"base": "i", "shift": "I"}},
-    {"code": "KeyO", "x": 9.5, "y": 1, "w": 1, "h": 1, "role": "char", "finger": "R4", "levels": {"base": "o", "shift": "O"}},
-    {"code": "KeyP", "x": 10.5, "y": 1, "w": 1, "h": 1, "role": "char", "finger": "R5", "levels": {"base": "p", "shift": "P"}},
-    {"code": "BracketLeft", "x": 11.5, "y": 1, "w": 1, "h": 1, "role": "char", "finger": "R5", "levels": {"base": "š", "shift": "Š", "altgr": "÷"}},
-    {"code": "BracketRight", "x": 12.5, "y": 1, "w": 1, "h": 1, "role": "char", "finger": "R5", "levels": {"base": "đ", "shift": "Đ", "altgr": "×"}},
-    {"code": "Enter", "x": 13.5, "y": 1, "w": 1.5, "h": 2, "role": "control", "finger": "R5", "shape": "iso-enter", "label": "Enter", "levels": {"base": "\n"}},
-    {"code": "CapsLock", "x": 0, "y": 2, "w": 1.75, "h": 1, "role": "control", "finger": "L5", "label": "Caps Lock"},
-    {"code": "KeyA", "x": 1.75, "y": 2, "w": 1, "h": 1, "role": "char", "finger": "L5", "levels": {"base": "a", "shift": "A"}},
-    {"code": "KeyS", "x": 2.75, "y": 2, "w": 1, "h": 1, "role": "char", "finger": "L4", "levels": {"base": "s", "shift": "S"}},
-    {"code": "KeyD", "x": 3.75, "y": 2, "w": 1, "h": 1, "role": "char", "finger": "L3", "levels": {"base": "d", "shift": "D"}},
-    {"code": "KeyF", "x": 4.75, "y": 2, "w": 1, "h": 1, "role": "char", "finger": "L2", "levels": {"base": "f", "shift": "F", "altgr": "["}, "homing": true},
-    {"code": "KeyG", "x": 5.75, "y": 2, "w": 1, "h": 1, "role": "char", "finger": "L2", "levels": {"base": "g", "shift": "G", "altgr": "]"}},
-    {"code": "KeyH", "x": 6.75, "y": 2, "w": 1, "h": 1, "role": "char", "finger": "R2", "levels": {"base": "h", "shift": "H"}},
-    {"code": "KeyJ", "x": 7.75, "y": 2, "w": 1, "h": 1, "role": "char", "finger": "R2", "levels": {"base": "j", "shift": "J"}, "homing": true},
-    {"code": "KeyK", "x": 8.75, "y": 2, "w": 1, "h": 1, "role": "char", "finger": "R3", "levels": {"base": "k", "shift": "K", "altgr": "ł"}},
-    {"code": "KeyL", "x": 9.75, "y": 2, "w": 1, "h": 1, "role": "char", "finger": "R4", "levels": {"base": "l", "shift": "L", "altgr": "Ł"}},
-    {"code": "Semicolon", "x": 10.75, "y": 2, "w": 1, "h": 1, "role": "char", "finger": "R5", "levels": {"base": "č", "shift": "Č"}},
-    {"code": "Quote", "x": 11.75, "y": 2, "w": 1, "h": 1, "role": "char", "finger": "R5", "levels": {"base": "ć", "shift": "Ć", "altgr": "ß"}},
-    {"code": "Backslash", "x": 12.75, "y": 2, "w": 1, "h": 1, "role": "char", "finger": "R5", "levels": {"base": "ž", "shift": "Ž", "altgr": "¤"}},
-    {"code": "ShiftLeft", "x": 0, "y": 3, "w": 1.25, "h": 1, "role": "modifier", "finger": "L5", "label": "Shift"},
-    {"code": "IntlBackslash", "x": 1.25, "y": 3, "w": 1, "h": 1, "role": "char", "finger": "L5", "levels": {"base": "<", "shift": ">"}},
-    {"code": "KeyZ", "x": 2.25, "y": 3, "w": 1, "h": 1, "role": "char", "finger": "L5", "levels": {"base": "y", "shift": "Y"}},
-    {"code": "KeyX", "x": 3.25, "y": 3, "w": 1, "h": 1, "role": "char", "finger": "L4", "levels": {"base": "x", "shift": "X"}},
-    {"code": "KeyC", "x": 4.25, "y": 3, "w": 1, "h": 1, "role": "char", "finger": "L3", "levels": {"base": "c", "shift": "C"}},
-    {"code": "KeyV", "x": 5.25, "y": 3, "w": 1, "h": 1, "role": "char", "finger": "L2", "levels": {"base": "v", "shift": "V", "altgr": "@"}},
-    {"code": "KeyB", "x": 6.25, "y": 3, "w": 1, "h": 1, "role": "char", "finger": "L2", "levels": {"base": "b", "shift": "B", "altgr": "{"}},
-    {"code": "KeyN", "x": 7.25, "y": 3, "w": 1, "h": 1, "role": "char", "finger": "R2", "levels": {"base": "n", "shift": "N", "altgr": "}"}},
-    {"code": "KeyM", "x": 8.25, "y": 3, "w": 1, "h": 1, "role": "char", "finger": "R2", "levels": {"base": "m", "shift": "M", "altgr": "§"}},
-    {"code": "Comma", "x": 9.25, "y": 3, "w": 1, "h": 1, "role": "char", "finger": "R3", "levels": {"base": ",", "shift": ";", "altgr": "<"}},
-    {"code": "Period", "x": 10.25, "y": 3, "w": 1, "h": 1, "role": "char", "finger": "R4", "levels": {"base": ".", "shift": ":", "altgr": ">"}},
-    {"code": "Slash", "x": 11.25, "y": 3, "w": 1, "h": 1, "role": "char", "finger": "R5", "levels": {"base": "-", "shift": "_"}},
-    {"code": "ShiftRight", "x": 12.25, "y": 3, "w": 2.75, "h": 1, "role": "modifier", "finger": "R5", "label": "Shift"},
-    {"code": "ControlLeft", "x": 0, "y": 4, "w": 1.25, "h": 1, "role": "modifier", "finger": "L5", "label": "Ctrl"},
-    {"code": "MetaLeft", "x": 1.25, "y": 4, "w": 1.25, "h": 1, "role": "modifier", "finger": "L5", "label": "Win"},
-    {"code": "AltLeft", "x": 2.5, "y": 4, "w": 1.25, "h": 1, "role": "modifier", "finger": "T", "label": "Alt"},
-    {"code": "Space", "x": 3.75, "y": 4, "w": 6.25, "h": 1, "role": "char", "finger": "T", "levels": {"base": " "}},
-    {"code": "AltRight", "x": 10.0, "y": 4, "w": 1.25, "h": 1, "role": "modifier", "finger": "T", "label": "AltGr"},
-    {"code": "MetaRight", "x": 11.25, "y": 4, "w": 1.25, "h": 1, "role": "modifier", "finger": "R5", "label": "Win"},
-    {"code": "ContextMenu", "x": 12.5, "y": 4, "w": 1.25, "h": 1, "role": "control", "finger": "R5", "label": "Menu"},
-    {"code": "ControlRight", "x": 13.75, "y": 4, "w": 1.25, "h": 1, "role": "modifier", "finger": "R5", "label": "Ctrl"}
-  ]
-}
-);
-```
+1. `event.isComposing`, or `key` is `Dead`, `Process` or `Unidentified` → `null`.
+2. `ctrlKey`, `metaKey` or `altKey` is set and `event.getModifierState("AltGraph")` is false → `null`. Browser shortcuts keep working. On Windows AltGr also sets `ctrlKey` and `altKey`, so the `AltGraph` test is required.
+3. `key` is `Backspace` → `{type: "backspace"}`, also when `event.repeat` is true.
+4. `key` is `Enter` → character `\n`. `key` is exactly one code point → that character, NFC. If `event.repeat` is true → `{type: "ignore"}`, otherwise `{type: "char", char}`.
+5. Anything else (Tab, Shift, arrows, F5, …) → `null`.
 
-- 62 keys: 49 `char`, 8 `modifier`, 5 `control`. Total key area 75 square units, no gaps.
-- Character index (§9.2) has 114 entries.
-- `<` and `>` exist twice. The index must return `IntlBackslash`, not `Comma`/`Period` with AltGr.
+### 5.4 Behaviour and event
 
-## 6. UI shell — DOM contract
+- `init` reads `superkeyboard.v1.typing`, sets `modeSelect.value`, creates the session, dispatches `sk:typingchange`, and focuses `panel` with `preventScroll: true`.
+- `sk:typingchange` on `document`, `detail: {session, key}`. `key` is `{code: event.code, correct: boolean}` when a character key caused the change, otherwise `null`. In `strict`, `correct` means `rejected === null` afterwards; in `free`, that the character just appended equals the expected one. When Enter finishes the text (§5.2), `key` is `null`.
+- `keydown` on `panel`: `readKey`; `null` → do nothing. Otherwise call `preventDefault()`, then apply it. Dispatch only if the session object changed.
+- `change` on `modeSelect`: persist, start a new session with the same text, dispatch with `key: null`, focus `panel`.
+- `click` on `restart`: start a new session, dispatch with `key: null`, focus `panel`.
+- `setText(text)`: start a new session with the new text, dispatch with `key: null`. No focus change.
 
-Order in the document is the order of the table. IDs are used by `app.js` and CSS only.
+## 6. UI — page layout and DOM changes
+
+### 6.1 Page layout
+
+The body is a column as high as the window (`height: 100dvh`), in this order: `#sk-top`, `#sk-settings`, `#sk-text-panel`, `#sk-typing-bar`, `#sk-load-info`, `#sk-keyboard`, `#sk-status`.
+
+- `#sk-top` is one row with the title and the mode buttons; `#sk-settings` and `#sk-typing-bar` are compact, so that the text field gets the space.
+- `#sk-text-panel` takes all free height (`flex: 1 1 0`, `min-height: 12rem`), 75% of the window width (94% below 768 px). It looks like a field: background `--sk-panel-bg`, border, padding. The text is vertically centred while it fits; a longer text scrolls inside the panel (`overflow-y: auto`).
+- `#sk-keyboard` stands at the bottom of the window. Width: `min(100% - 2rem, calc(1100px * var(--sk-keyboard-scale, 0.75)))`.
+- If the window is too low for everything, the page scrolls. No horizontal scrollbar at widths from 360 px up.
+
+### 6.2 Elements
 
 | ID | Element | Content / behaviour |
 |---|---|---|
-| `sk-header` | `header` | app title, `data-i18n="app.title"` |
-| `sk-mode-nav` | `nav` | `aria-label` from `modes.region`; holds the three mode buttons |
-| `sk-mode-learning`, `sk-mode-text`, `sk-mode-computer` | `button` | labels `mode.learning`, `mode.text`, `mode.computer`; all `disabled` in v0.1 |
-| `sk-settings` | `section` | `aria-label` from `settings.region`; every `select` and the font size group has a visible label: `settings.language`, `settings.keyboard`, `settings.theme`, `settings.font`, `settings.fontSize` |
-| `sk-select-language` | `select` | filled from the registered language packs |
-| `sk-select-keyboard` | `select` | filled from the registered layouts |
-| `sk-select-theme` | `select` | `light`, `dark`; option text `theme.<id>` |
-| `sk-select-font` | `select` | `sans`, `serif`, `mono`; option text `font.<id>` |
-| `sk-font-decrease`, `sk-font-increase` | `button` | text `A−` / `A+`, `aria-label` from `settings.fontDecrease` / `settings.fontIncrease`; `disabled` at the limit |
-| `sk-font-size` | `output` | current size, e.g. `28 px` |
-| `sk-text-panel` | `section` | top, centred, 75% of viewport width (94% below 768 px); `aria-label` from `text.region` |
-| `sk-text-display` | `p` | `data-i18n="text.sample"`; the only element affected by font and font size |
-| `sk-keyboard` | `div` | `role="img"`, `aria-label` from `keyboard.region`; host of the generated SVG; centred, width `min(100% - 2rem, 1100px)` |
-| `sk-status` | `div` | `role="status"`; empty when there is no error, otherwise one `<p>` per error |
+| `sk-top` | `div` | new; holds the existing `#sk-header` and `#sk-mode-nav` |
+| `sk-mode-text` | `button` | no longer `disabled`; `aria-pressed="true"`, visibly active. The other two mode buttons stay `disabled` |
+| `sk-keyboard-size` | `select` | new, after the keyboard select; label `settings.keyboardSize`; filled by `keyboard-mapper` |
+| `sk-select-typing-mode` | `select` | new; label `typing.mode`; static options `strict`, `free` with `data-i18n` `typing.strict`, `typing.free` |
+| `sk-text-length` | `input` | new; `type="number"`, `min="20"`, `max="2000"`, `step="10"`; label `texts.length` |
+| `sk-text-folder` | `input` | new; `type="file"`, `webkitdirectory`, `multiple`; visually hidden but focusable. Its `<label>` with `texts.folder` follows it, looks like a button and shows the focus outline of the input |
+| `sk-font-size-group` | `div` | `role="group"`, `aria-labelledby="sk-font-size-label"`; holds the label, both buttons and `#sk-font-size`; never wraps inside |
+| `sk-font-size-label` | `span` | `data-i18n="settings.fontSize"`; replaces the old `<label>` |
+| `sk-text-panel` | `section` | add `tabindex="0"`; visible focus outline |
+| `sk-text-display` | `p` | remove `data-i18n`; filled by `SK.textView` |
+| `sk-typing-bar` | `div` | new, not inside the panel; holds the next six; keeps its height when hint and text info are empty |
+| `sk-progress` | `output` | e.g. `12 / 117`, after a visible label `typing.progress` |
+| `sk-errors` | `output` | e.g. `1`, after a visible label `typing.errors` |
+| `sk-restart` | `button` | `data-i18n="typing.restart"` |
+| `sk-new-text` | `button` | `data-i18n="texts.new"` |
+| `sk-text-info` | `span` | name and length of the text, §11 |
+| `sk-hint` | `span` | `role="status"`; one hint or empty |
+| `sk-load-info` | `p` | new; `role="status"`; result of reading a folder; takes no space when empty |
 
-- `<html lang="hr" data-theme="light">` in the file; JS updates both attributes. `<html data-sk-ready="true">` is set when boot finishes.
-- Visible text comes from language packs only. Exceptions: `<title>`, `<noscript>`, `A−`, `A+`, and error codes.
-- No horizontal scrollbar at viewport widths from 360 px up. At 1366×768 everything is visible without vertical scrolling.
-- Every control is reachable with Tab and has a visible focus outline.
+All other elements, IDs and attributes of `index.html` stay as they are.
 
-## 7. CSS contract
+## 7. CSS changes
 
-**Classes (prefix `sk-`, BEM)**
-
-| Class | On | Meaning |
-|---|---|---|
-| `sk-keyboard__svg` | `svg` | generated root |
-| `sk-key` | `g` | one key; carries `data-code` and `data-finger` |
-| `sk-key--char`, `sk-key--modifier`, `sk-key--control` | `g` | from `role` |
-| `sk-key--homing` | `g` | from `homing` |
-| `sk-key__homing` | `rect` | short bar at the bottom of a homing key |
-| `sk-key__label--word` | `text` | added to `--main` when the text comes from `label`; smaller font |
-| `sk-key__cap` | `rect` / `path` | key body |
-| `sk-key__label` | `text` | any legend |
-| `sk-key__label--main`, `--base`, `--shift`, `--altgr` | `text` | legend position (§9.3) |
-
-Reserved for later modules; do not define or apply now: `sk-key--next-1`, `sk-key--next-2`, `sk-key--next-3`, `sk-key--pressed`, `sk-key--error`.
-
-**Custom properties** (`themes.css`, selector `:root[data-theme="<id>"]`). No colour literals in any other file.
+New custom properties in `themes.css`. No colour literals in any other file.
 
 | Property | `light` | `dark` |
 |---|---|---|
-| `--sk-bg` | `#f5f6f8` | `#14171a` |
-| `--sk-fg` | `#1b1f24` | `#e8eaed` |
-| `--sk-muted` | `#5a6472` | `#a3acb8` |
-| `--sk-accent` | `#0b63ce` | `#6ab0ff` |
-| `--sk-panel-bg` | `#ffffff` | `#1d2125` |
-| `--sk-border` | `#c9d0d8` | `#3a4149` |
-| `--sk-key-bg` | `#ffffff` | `#262b31` |
-| `--sk-key-bg-special` | `#e6e9ed` | `#1d2125` |
-| `--sk-key-fg` | `#1b1f24` | `#e8eaed` |
-| `--sk-key-border` | `#7d8894` | `#77818c` |
-| `--sk-error` | `#b3261e` | `#ff8a80` |
+| `--sk-next` | `#0b63ce` | `#5fa6f5` |
+| `--sk-next-fg` | `#ffffff` | `#14171a` |
+| `--sk-wrong-bg` | `#f8d0cc` | `#5c1f1b` |
+| `--sk-wrong-fg` | `#8c1d18` | `#ffdad6` |
 
-Set by JS on `:root`: `--sk-text-font` (font stack) and `--sk-text-size` (px).
+On `:root`, same for both themes: `--sk-next-1: 100%`, `--sk-next-2: 50%`, `--sk-next-3: 25%`.
+
+Marks on keys and characters change at once: no transitions and no animations.
+
+**Keyboard** (`keyboard.css`)
+
+| Selector | Rule |
+|---|---|
+| `.sk-key--next-N .sk-key__cap`, N = 1, 2, 3 | `fill: color-mix(in srgb, var(--sk-next) var(--sk-next-N), var(--sk-key-bg))`; must win over the fill of modifier and control keys |
+| `.sk-key--next-1` legends and homing bar | `fill: var(--sk-next-fg)` |
+| `.sk-key--error .sk-key__cap` | `fill: var(--sk-wrong-bg)`, `stroke: var(--sk-error)`, `stroke-width: 3`; must win over `--next-N` |
+| `.sk-key--error` legends and homing bar | `fill: var(--sk-wrong-fg)` |
+| `.sk-key__label--altgr` | `font-size: 14px` (was 11px) |
+
+**Enter key** (`keyboard-mapper.js`, only the path of `iso-enter`): the notch gets the same 2-unit inset as every other edge. For a key at `(X, Y)` with size `(W, H)` in SVG units, the upper part ends at `Y + H/2 − 2` and the lower part starts at `X + 15 + 2`.
+
+**Text** (`base.css`)
+
+| Selector | Rule |
+|---|---|
+| `#sk-text-display` | `line-height` at least 1.9, room for the small characters above; `white-space: pre-wrap` |
+| `.sk-cell` | `position: relative`; stays `display: inline`, so that lines break only between words |
+| `.sk-cell--correct` | `color: var(--sk-muted)` |
+| `.sk-cell--current` | clearly visible cursor in `--sk-accent` that does not move the text |
+| `.sk-cell--wrong`, `.sk-cell--rejected` | `background: var(--sk-wrong-bg)`, `color: var(--sk-wrong-fg)` |
+| `.sk-cell[data-typed]::before` | `content: attr(data-typed)`, absolutely positioned centred above the character, about 0.6em, `color: var(--sk-error)`; does not move the text |
 
 ## 8. `localStorage` contract
 
 | Key | Owner | Value (JSON) | Default |
 |---|---|---|---|
-| `superkeyboard.v1.ui` | `i18n-themes` | `{"schemaVersion":1,"lang":string,"themeId":string,"fontId":string,"fontSizePx":integer}` | `hr`, `light`, `mono`, `28` |
-| `superkeyboard.v1.keyboard` | `keyboard-mapper` | `{"schemaVersion":1,"layoutId":string}` | `hr-qwertz-iso` |
+| `superkeyboard.v1.typing` (new) | `input-validator` | `{"schemaVersion":1,"typingMode":string}`; `strict` or `free` | `strict` |
+| `superkeyboard.v1.textlength` (new) | `scoring-storage` | `{"schemaVersion":1,"length":integer}`; 20–2000 | `100` |
+| `superkeyboard.v1.texts` (new) | `scoring-storage` | `{"schemaVersion":1,"texts":[{"name":string,"text":string}]}` | `[]` |
+| `superkeyboard.v1.keyboard` (extended) | `keyboard-mapper` | `{"schemaVersion":1,"layoutId":string,"scalePercent":integer}`; `scalePercent` is new: 50, 75, 100 or 125 | `hr-qwertz-iso`, `75` |
 
-Reserved, do not create: `superkeyboard.v1.layouts`, `superkeyboard.v1.texts`, `superkeyboard.v1.scores`.
+- Read with `SK.storage.readState`, write the whole object with `SK.storage.writeState`, only after a change by the user.
+- `superkeyboard.v1.ui` does not change.
 
-- Key missing: use defaults, write nothing, no error.
-- JSON unreadable or wrong `schemaVersion`: use all defaults, report `SK-LS-002`.
-- One field missing or invalid (including an ID that is not registered): use the default for that field only, report one `SK-LS-002` whose `detail` names every such field.
-- Write the whole object only after a user change. Never overwrite an invalid stored value on load.
-- `localStorage` throws: keep state in memory, report `SK-LS-001` once per page load.
+**Changed rule in `SK.storage.readState`** (`core/storage.js`): a field that is missing in an otherwise valid stored object gets its default **without** an error, because older versions did not have it. A field that is present but invalid still gets its default and is named in one `SK-LS-002`. Everything else in that file stays as it is.
 
-`SK.storage` (`core/storage.js`) — neither function throws:
+## 9. Module contracts: `lookahead-engine`, `keyboard-mapper`
 
-```js
-/** @param {Object<string,{default:*, isValid:(v:*)=>boolean}>} fields */
-readState(key, fields)   // -> object with every field set; reports SK-LS-001 / SK-LS-002 itself
-writeState(key, state)   // adds schemaVersion: 1; -> boolean; reports SK-LS-001 itself
-```
+### 9.1 Lookahead
 
-## 9. Module contract: `keyboard-mapper`
-
-### 9.1 `SK.keyboardMapper`
+`SK.lookaheadEngine`:
 
 ```js
-loadLayout(layoutId)            // -> validated, deeply frozen Layout; throws SkError
-validateLayout(raw)             // -> {ok: boolean, errors: string[]}; pure; never throws, whatever raw is
-buildCharIndex(layout)          // -> Map<string, CharTarget>; pure
-findChar(index, char)           // -> CharTarget | null; NFC-normalises char
-renderKeyboard(layout, host)    // -> SVGSVGElement; replaces host content
-getKeyElement(host, code)       // -> SVGGElement | null
-init({host, select})            // -> {layout, charIndex}
+compute(chars, position, charIndex, count = 3)   // -> Target[]; pure; fewer than count at the end of the text
+apply(host, targets)                             // marks the keys inside host; [] removes all marks
+markKey(host, code)                              // marks one wrongly pressed key; null removes the mark
 ```
 
-- All functions are synchronous.
-- `CharTarget`: `{code: string, level: "base"|"shift"|"altgr", modifiers: [] | ["Shift"] | ["AltGr"]}`.
-- Each string in `errors` starts with the rule ID and names the key, e.g. `V3: duplicate code KeyQ`. Report all violations, not just the first.
+- `Target`: `{rank: 1..count, char: string, code: string | null, modifiers: string[]}`, in rank order, for `chars[position]`, `chars[position + 1]`, … `code` is `null` and `modifiers` empty if `charIndex` does not have the character.
+- `apply` first removes every `sk-key--next-1`, `--next-2`, `--next-3` inside `host`, then adds `sk-key--next-<rank>` to the element `.sk-key[data-code="<code>"]`.
+- A key gets at most one of these classes: the lowest rank wins, e.g. for `ss`.
+- Modifier keys are marked only for rank 1, also with `sk-key--next-1`. `Shift`: the hand that does not press the key, so `ShiftRight` if the `data-finger` of the key starts with `L`, otherwise `ShiftLeft`. `AltGr`: `AltRight`.
+- `markKey` first removes `sk-key--error` everywhere inside `host`, then adds it to the key with this `code`.
+- Codes without an element in `host` are skipped without an error.
 
-### 9.2 Character index
+### 9.2 `keyboard-mapper`: keyboard size
 
-1. Go through levels in the order `base`, `shift`, `altgr`; within a level, in `keys` order.
-2. Skip levels listed in `dead`.
-3. The first entry for a character wins; later ones are ignored.
-4. Keys of any role take part, so Enter gives `\n` and Tab gives `\t`.
+`SK.keyboardMapper.init({host, select, sizeSelect})`; `sizeSelect` may be missing, then only the stored or default size is applied.
 
-`findChar` returns `null` for characters the layout cannot type directly, e.g. `„`.
+- Fill `sizeSelect` with the options `50`, `75`, `100`, `125`, text `50 %` and so on; select the stored value.
+- Apply a size with `host.style.setProperty("--sk-keyboard-scale", "0.75")` (percent / 100), at `init` and on `change` of `sizeSelect`.
+- Every user change, of layout or size, persists both `layoutId` and `scalePercent`.
 
-### 9.3 Rendering
-
-- `KEY_UNIT = 60`. `viewBox="0 0 {cols*60} {rows*60}"`, so `0 0 900 300` here. No `width`/`height` attributes. The SVG is `aria-hidden="true"`; the host carries the label.
-- Cap inset 2 on each side, corner radius 6. `iso-enter` is a `path` following the two rectangles of V5, notch at the lower left.
-- Create nodes with `createElementNS` and `textContent`. No `innerHTML`.
-- Legends, first matching rule applies:
-  1. `label` present → one `--main` legend.
-  2. `base` is whitespace → no legend.
-  3. `shift` differs from `base` and equals `base.toLocaleUpperCase(layout.lang)` → one `--main` legend showing `shift`.
-  4. Otherwise `--shift` at the upper left and `--base` at the lower left.
-  - In addition, if `altgr` exists → `--altgr` at the lower right.
-- Expected for the canonical layout: 62 `.sk-key`; legends 44 `--main`, 17 `--base`, 17 `--shift`, 29 `--altgr`.
-
-### 9.4 Behaviour and event
-
-- `init`: read `superkeyboard.v1.keyboard`, fill `select` with one option per registered layout (`value` = `id`, text = `name`), load and render the layout.
-- On `change` of `select`: load, render, persist, then dispatch `sk:layoutchange` on `document` with `detail: {layoutId}`. If loading fails, keep the previous keyboard, restore the previous `select` value, report the error.
-
-## 10. Module contract: `i18n-themes`
-
-### 10.1 `SK.i18nThemes`
+## 10. `SK.textView` (`core/text-view.js`)
 
 ```js
-loadLanguage(lang)              // makes a registered pack active, updates <html lang>; throws SkError
-isReady()                       // -> boolean; true once a pack is active
-t(key)                          // -> string; missing key -> "⟦key⟧" and console.warn
-applyTranslations(root)         // applies data-i18n and data-i18n-attr to the descendants of root
-applyTheme(themeId)             // sets <html data-theme>
-applyFont(fontId)               // sets --sk-text-font
-applyFontSize(px)               // clamps, sets --sk-text-size; -> applied integer
-getUiState()                    // -> copy of {lang, themeId, fontId, fontSizePx}
-init({root, controls})          // controls: {language, theme, font, fontDecrease, fontIncrease, fontSize}
+render(session, host)   // replaces the content of host
+follow(host, scroller)  // scrolls scroller so that the current cell is visible
 ```
 
-- All functions are synchronous. `applyTheme`, `applyFont` and `applyFontSize` update the UI state but do not persist it.
-- `init` applies theme, font and size before it loads the language, so they work even if the language pack fails. It fills the three `select` elements and also translates the options inside them.
+- One `<span class="sk-cell">` per entry of `session.chars`, in order, with the character as `textContent`. The line feed is shown as `↵` followed by a line feed.
+- Index below `typed.length`: `sk-cell--correct` if `typed[i] === chars[i]`, otherwise `sk-cell--wrong` and `data-typed` with the typed character.
+- Index equal to `typed.length` and not `done`: `sk-cell--current`; if `rejected` is not `null`, also `sk-cell--rejected` and `data-typed` with the rejected character.
+- In `data-typed` a space is shown as `␣` and a line feed as `↵`.
+- `host` gets `role="img"` and `aria-label` with the whole text, so that screen readers do not read single letters.
+- `follow` changes only `scroller.scrollTop`, at once. If the cell `sk-cell--current` is not fully inside the middle half of the visible height of `scroller`, scroll so that it is centred, as far as the scroll range allows. Without a current cell it does nothing.
 
-### 10.2 Markup hooks
+## 11. `app.js` changes
 
-- `data-i18n="key"` → sets `textContent`.
-- `data-i18n-attr="attr:key"`, several separated by `;` → sets attributes, e.g. `data-i18n-attr="aria-label:keyboard.region"`.
-- `<option>` elements for theme and font use `data-i18n`, so a language change updates them.
+Keep the existing boot steps 1–3; pass `sizeSelect: #sk-keyboard-size` to the keyboard. Then, before the final error list and `data-sk-ready`:
 
-### 10.3 Values
+1. Keep the character index from `SK.keyboardMapper.init`; use an empty `Map` if it is `null`. Keep the current text in a variable.
+2. Add the listeners of the table below.
+3. Call `SK.scoringStorage.init` with `#sk-text-length`, `#sk-text-folder`, `#sk-new-text` and `getIndex: () => index`. It dispatches the first `sk:textchange`.
+4. Call `SK.inputValidator.init` with `#sk-text-panel`, `#sk-select-typing-mode`, `#sk-restart` and the current text.
+5. If step 3 or 4 throws, report the error and continue.
 
-- Themes: `light`, `dark`. Font size: 16–64 px, step 4.
-- Fonts, system stacks only:
-  - `sans`: `system-ui, "Segoe UI", Roboto, Arial, sans-serif`
-  - `serif`: `Georgia, "Times New Roman", serif`
-  - `mono`: `Consolas, "Cascadia Mono", "DejaVu Sans Mono", monospace`
+| Event on `document` | Reaction |
+|---|---|
+| `sk:typingchange` | text: `SK.textView.render(session, #sk-text-display)`, then `follow(#sk-text-display, #sk-text-panel)` |
+| | `#sk-progress`: `<typed.length> / <chars.length>`; `#sk-errors`: `errors` |
+| | lookahead: `apply(#sk-keyboard, session.done ? [] : compute(chars, typed.length, index))` |
+| | wrong key: `markKey(#sk-keyboard, key && !key.correct ? key.code : null)`; hint, see below |
+| `sk:textchange` | current text = `detail.text`, or `t("text.sample")` if `detail` is `null`; `setText` if step 4 is done. `#sk-text-info`: `<name> (<length>)`, plus a space and `t("texts.nearest")` if `inRange` is false; empty if `detail` is `null` |
+| `sk:textsloaded` | `#sk-load-info`: `<texts.loaded> <loaded>`; if something was skipped, then ` <texts.skipped> <count> (<name>: <reason>; …)` with at most three names. Reason: `texts.reasonEmpty`, `texts.reasonRead`, or `texts.reasonChars` followed by a space and the characters. If `loaded` > 0, focus the panel |
+| `sk:layoutchange` | rebuild the index with `loadLayout` and `buildCharIndex`, then apply the lookahead again |
 
-### 10.4 Language pack
+- Hint, first matching rule: `done` → `hint.done`; `free` and `typed.length === chars.length` → `hint.finish`; `#sk-text-panel` is not focused → `hint.focus`; otherwise empty. Update it also on `focus` and `blur` of the panel.
+- After a click on `#sk-new-text`, focus the panel. A change of `#sk-text-length` does not move the focus.
 
-Written by the runner; workers do not edit it.
+`app.js` contains no typing, layout, language, text or storage logic.
+
+## 12. Module contract: `scoring-storage` (text library)
+
+Only the text library in this task; scoring follows later in the same module. `Text` is `{name: string, text: string}`.
+
+### 12.1 `SK.scoringStorage`
+
+```js
+countChars(text)                                      // -> integer; pure
+cleanText(raw)                                        // -> string; pure
+decodeText(buffer)                                    // ArrayBuffer -> string; pure
+readFolder(files, index)                              // -> Promise<{texts: Text[], skipped: Skipped[]}>; stores nothing
+pickText(texts, length, index, lastName, random = Math.random)    // -> Picked | null; pure
+library()                                             // -> Text[]: texts of the last folder, otherwise SK.registry.texts()
+init({lengthInput, folderInput, newText, getIndex})
+```
+
+- `Skipped`: `{name, reason: "empty" | "chars" | "read", chars: string}`; `chars` is empty unless `reason` is `chars`.
+- `Picked`: `{name, text, length, inRange: boolean}`; `length` is `countChars(text)`.
+- `index` is the character index of the keyboard; a character is typable if `index.has(char)`.
+
+### 12.2 Rules
+
+- **`countChars`**: number of code points after NFC. Everything counts: letters, digits, spaces, punctuation.
+- **`decodeText`**: byte order mark `FF FE` → `utf-16le`, `FE FF` → `utf-16be`. Otherwise `utf-8` with `fatal: true`; if that throws → `windows-1250` (older Croatian text files).
+- **`cleanText`**, in this order: NFC; remove U+FEFF, U+00AD, U+200B; `„ “ ” « »` → `"`; `‘ ’ ‚` → `'`; `– — −` → `-`; `…` → `...`; every run of white space, including line breaks and U+00A0 → one space; trim.
+- **`readFolder`**: only names that end in `.txt`, upper or lower case; all others are ignored and not reported. `name` is `file.name`. For each file: read, decode, clean. Reading fails → `read`. Nothing left after cleaning → `empty`. Characters that are not typable → `chars`, with the different characters in order of appearance, at most 10. `texts` and `skipped` are sorted by name.
+- **`pickText`**: use only non-empty texts with only typable characters; none → `null`. With `n = countChars(text)`, in range means `0.8 * length ≤ n ≤ 1.2 * length`. If texts are in range: leave out `lastName` when there is more than one, then take index `Math.floor(random() * count)`; `inRange: true`. Otherwise take the text with the smallest difference to `length`, the first one on a tie; `inRange: false`.
+
+### 12.3 Behaviour and events
+
+- `init`: read both keys, set `lengthInput.value`, pick a text from `library()` and dispatch `sk:textchange`.
+- `sk:textchange` on `document`, `detail`: `Picked` or `null`.
+- `change` on `lengthInput`: not a number → restore the previous value and stop. Otherwise round, clamp to 20–2000, write the value back, persist, pick, dispatch `sk:textchange`.
+- `click` on `newText`: pick, dispatch `sk:textchange`.
+- `change` on `folderInput`: copy the file list, set `folderInput.value = ""` so that the same folder can be chosen again, `readFolder`. If at least one text was found, the found texts replace the texts of the previous folder and are persisted. Then dispatch `sk:textsloaded` with `detail: {loaded: integer, skipped}`, and after it, if `loaded` > 0, pick and dispatch `sk:textchange`.
+- If no text was found, the old library stays. If persisting fails, the texts stay usable until the page is closed.
+
+## 13. Data files
+
+Written by the runner; workers do not edit them.
+
+```js file=src/data/texts/hr.js
+SK.registry.addTexts(
+[
+  {"name": "primjer-01.txt", "text": "Mačka spava na prozoru, a kiša lagano kuca po staklu."},
+  {"name": "primjer-02.txt", "text": "Čamac se ljulja, more šumi, a galeb strpljivo čeka ribu."},
+  {"name": "primjer-03.txt", "text": "U subotu smo rano krenuli na Sljeme. Magla je skrivala grad, ali na vrhu nas je dočekalo sunce i miris svježeg kruha."},
+  {"name": "primjer-04.txt", "text": "Baka čuva recepte u limenoj kutiji. Najdraži mi je onaj za štrudlu, jer na rubu piše: dodaj još malo cimeta."},
+  {"name": "primjer-05.txt", "text": "Đak je zaboravio bilježnicu u tramvaju broj 14. Vozač ju je vratio i poručio mu da bolje pazi."},
+  {"name": "primjer-06.txt", "text": "Kad puše bura, u Senju se hoda nagnuto. Domaći se tome smiju, a gosti čvrsto drže kape i traže prvu otvorenu kavanu."},
+  {"name": "primjer-07.txt", "text": "Zašto je nebo plavo? Sunčeva svjetlost sudara se s česticama zraka, a plavi se dio pritom raspršuje jače od crvenoga."},
+  {"name": "primjer-08.txt", "text": "Račun iznosi 48,60 eura. Platite ga do 15. siječnja ili pišite na podrska@example.com."},
+  {"name": "primjer-09.txt", "text": "Stari sat na trgu kasni točno sedam minuta. Nitko ga ne želi popraviti, jer su se svi navikli. Pekar zbog njega otvara ranije, a zaljubljeni uvijek imaju dobru ispriku. Kažu da je to jedini sat u gradu koji nikoga ne požuruje."},
+  {"name": "primjer-10.txt", "text": "Vapnenac pamti more. U sivom kamenu uz cestu lako je pronaći školjke stare milijunima godina. Voda polako otapa stijenu, stvara pukotine i špilje, a zatim nestaje u podzemlju. Zato na kršu ima toliko jama, a tako malo rijeka."},
+  {"name": "primjer-11.txt", "text": "Brzo tipkanje ne počinje brzinom, nego točnošću. Prsti se vraćaju na početni red, pogled ostaje na tekstu, a ruke su opuštene. Tko žuri, taj griješi i briše. Tko tipka mirno, nakon nekoliko tjedana primijeti da je postao brz."},
+  {"name": "primjer-12.txt", "text": "Noćni vlak za Split krenuo je s malim zakašnjenjem. U kupeu su sjedili student s gitarom, umirovljena učiteljica i dječak koji je prvi put putovao na more. Do Karlovca su šutjeli, do Ogulina su podijelili sendviče, a kod Knina su već pjevali. Ujutro ih je dočekalo svjetlo iznad luke. Dječak je pritisnuo nos o staklo i šapnuo da je more veće nego na slikama."},
+  {"name": "primjer-13.txt", "text": "Na otoku živi čovjek koji popravlja barke. Radionica mu miriše na smolu, a na zidu visi alat njegova djeda. Svaku dasku najprije dugo gleda i tek onda uzme pilu. Kad ga pitaju zašto ne kupi strojeve, nasmije se i kaže da se drvu ne žuri. Ljeti mu dolaze djeca i skupljaju strugotine, a on im usput priča koje je drvo raslo na buri, a koje u hladu."},
+  {"name": "primjer-14.txt", "text": "Kravata se u našoj obitelji veže pred starim ogledalom u hodniku. Djed je prvi pokazao ocu, otac je pokazao meni, a ja sam tu lekciju zaboravio već sutradan. Prije mature vježbao sam cijelo popodne i svaki je čvor bio drukčiji: jedan predug, drugi krivi, treći nalik na zavezanu cipelu. Onda je djed sjeo pokraj mene i rekao da ne gledam u ruke, nego u ogledalo. Polako smo ponavljali iste pokrete dok ih prsti nisu zapamtili. Tako je i s tipkanjem: najprije sporo i s mnogo pogrešaka, a zatim odjednom ide samo od sebe."}
+]
+);
+```
 
 ```js file=src/data/i18n/hr.js
 SK.registry.addLanguage(
@@ -416,8 +394,27 @@ SK.registry.addLanguage(
     "font.serif": "Sa serifima",
     "font.mono": "Jednaka širina znakova",
     "text.region": "Tekst za tipkanje",
-    "text.sample": "Gojazni đačić s biciklom drži hmelj i finu vatu u džepu nošnje.",
+    "text.sample": "Gojazni đačić s biciklom drži hmelj i finu vatu u džepu nošnje. Đurđa i Šime u 14:35 čekaju vlak za Čakovec, a Željka im piše s adrese zeljka@example.com.",
     "keyboard.region": "Prikaz tipkovnice",
+    "typing.mode": "Način tipkanja",
+    "typing.strict": "Strogi",
+    "typing.free": "Slobodni",
+    "typing.progress": "Napredak",
+    "typing.errors": "Greške",
+    "typing.restart": "Ispočetka",
+    "hint.focus": "Klikni na tekst za nastavak tipkanja.",
+    "hint.finish": "Ispravi crvene znakove ili pritisni Enter za kraj.",
+    "hint.done": "Gotovo!",
+    "settings.keyboardSize": "Veličina tipkovnice",
+    "texts.length": "Broj znakova",
+    "texts.folder": "Učitaj mapu s tekstovima",
+    "texts.new": "Novi tekst",
+    "texts.nearest": "Nema teksta te duljine, odabran je najbliži.",
+    "texts.loaded": "Učitano tekstova:",
+    "texts.skipped": "Preskočeno:",
+    "texts.reasonEmpty": "datoteka je prazna",
+    "texts.reasonRead": "ne može se pročitati",
+    "texts.reasonChars": "znakovi kojih nema na tipkovnici:",
     "error.layoutLoad": "Tipkovnica se ne može učitati.",
     "error.layoutInvalid": "Definicija tipkovnice nije ispravna.",
     "error.languageLoad": "Jezični paket se ne može učitati.",
@@ -429,47 +426,16 @@ SK.registry.addLanguage(
 );
 ```
 
-A pack is valid if `schemaVersion` is 1 and `strings` is an object with string values only. Keys missing from a pack are not fatal (see `t`).
+## 14. Planner output: `tasks/plan.json`
 
-### 10.5 Behaviour and events
-
-- A user change applies immediately, persists the whole state to `superkeyboard.v1.ui`, then dispatches on `document`:
-  - `sk:languagechange` with `detail: {lang}`.
-  - `sk:uichange` with `detail: {themeId, fontId, fontSizePx}`.
-- The interface language and the keyboard layout are independent settings.
-
-## 11. Boot sequence: `app.js`
-
-1. Add the `sk:error` listener. It keeps every error received and renders the list into `#sk-status`. Render again on `sk:languagechange`.
-2. Call `SK.i18nThemes.init(...)` with `root: document.body`. If it throws, report and continue.
-3. Call `SK.keyboardMapper.init(...)`. If it throws, report and continue.
-4. Render the error list once more, then set `<html data-sk-ready="true">`.
-
-`app.js` contains no layout, language or storage logic.
-
-## 12. Errors
-
-`SK.errors` (`core/errors.js`): `SkError` (class, extends `Error`, constructor `(code, detail)`, both kept as properties) and `reportError(err)`, which dispatches `sk:error` on `document` with `detail: {code, detail}`.
-
-Line format in `#sk-status`: `<translated message> [<code>] <detail>`. While `isReady()` is false: `[<code>] <detail>`. `detail` is a short technical cause.
-
-| Code | Cause | Message key |
-|---|---|---|
-| `SK-KB-001` | layout is not registered | `error.layoutLoad` |
-| `SK-KB-002` | layout breaks V1–V9; `detail` holds the first error and the total count | `error.layoutInvalid` |
-| `SK-I18N-001` | language is not registered | `error.languageLoad` |
-| `SK-I18N-002` | language pack is invalid (§10.4) | `error.languageInvalid` |
-| `SK-LS-001` | `localStorage` is not available; reported once per page load | `error.storageWrite` |
-| `SK-LS-002` | stored settings are invalid | `error.storageRead` |
-
-## 13. Planner output: `tasks/plan.json`
+Replace the old plan completely.
 
 ```json
 {
   "schemaVersion": 1,
-  "taskId": "v0.1",
+  "taskId": "v0.2",
   "steps": [
-    {"id": 1, "module": "core", "title": "...", "files": ["src/js/core/registry.js"], "dependsOn": [], "specRefs": ["3", "4"], "notes": "..."}
+    {"id": 1, "module": "core", "title": "...", "files": ["src/js/core/text-view.js"], "dependsOn": [], "specRefs": ["3", "10"], "notes": "..."}
   ]
 }
 ```
@@ -478,32 +444,32 @@ Line format in `#sk-status`: `<translated message> [<code>] <detail>`. While `is
 - Every worker file of §4 appears in exactly one step; no other file appears. At most 3 files per step.
 - `specRefs` holds top-level section numbers. The worker sees only those sections, so list every section it needs.
 - `notes` adds hints, never new contracts.
-- Suggested steps: `core/` → `themes.css`, `base.css`, `index.html` → `i18n-themes.js` → `keyboard-mapper.js`, `keyboard.css` → `app.js`.
+- Suggested steps: `registry.js`, `storage.js` → `input-validator.js` → `text-view.js`, `lookahead-engine.js` → `scoring-storage.js` → `keyboard-mapper.js`, `keyboard.css` → `index.html`, `themes.css`, `base.css` → `app.js`.
 
-## 14. Acceptance criteria
+## 15. Acceptance criteria
 
 | ID | Checked by | Criterion |
 |---|---|---|
-| A1 | runner | every worker file exists; no step changed a file outside its list |
-| A2 | runner | data files match §5.3 and §10.4 exactly |
-| A3 | runner | every ID of §6 occurs exactly once in `index.html`; every translation key used there exists in the pack |
-| A4 | runner | no forbidden pattern in `src/` (see manifest) |
-| A5 | runner, headless browser on `file://` | `contract-check.html` reports `PASS` |
-| A6 | runner, headless browser on `file://` | `index.html` boots, shows 62 keys and an empty status line |
-| A7 | validator | code review against §3 and §6–§12: no contract broken, nothing out of scope added |
-| A8 | owner | look and usability at Checkpoint B |
+| A1 | runner | every step changed all its files and no other file |
+| A2 | runner | every ID in the manifest occurs exactly once in `index.html`; every translation key used there exists in the pack |
+| A3 | runner | no forbidden pattern in `src/` (see manifest) |
+| A4 | runner, headless browser on `file://` | `contract-check.html`: all v0.1 checks and the new unit checks pass |
+| A5 | runner, headless browser on `file://` | `app-test.js` runs inside the real `index.html` and types with simulated keys in both modes, reads a folder of test files; all checks pass |
+| A6 | runner, headless browser on `file://` | `index.html` boots with 62 keys and an empty status line |
+| A7 | validator | code review against §3 and §5–§12: no contract broken, nothing out of scope added |
+| A8 | owner | real typing, look and usability at Checkpoint B |
 
-## 15. Stop conditions
+## 16. Stop conditions
 
 The runner stops, records the reason, and waits for the project manager when:
 
 - the same step or check fails twice;
-- the layout schema (§5) or the storage contract (§8) would have to change;
-- a contract here is contradictory or cannot be implemented as written. An agent signals this by ending its answer with a line `BLOCKED: <reason>`.
+- the keyboard layout schema would have to change, or a storage key in a way that §8 does not describe;
+- a contract here, or a test in `specs/acceptance/`, is contradictory or cannot be met as written. An agent signals this by ending its answer with a line `BLOCKED: <reason>`.
 
 After all checks the runner stops at Checkpoint B.
 
-## 16. Runner manifest
+## 17. Runner manifest
 
 ```json manifest
 {
@@ -513,32 +479,51 @@ After all checks the runner stops at Checkpoint B.
   "src/css/base.css",
   "src/css/keyboard.css",
   "src/js/core/registry.js",
-  "src/js/core/errors.js",
   "src/js/core/storage.js",
+  "src/js/core/text-view.js",
+  "src/js/modules/input-validator.js",
+  "src/js/modules/lookahead-engine.js",
+  "src/js/modules/scoring-storage.js",
   "src/js/modules/keyboard-mapper.js",
-  "src/js/modules/i18n-themes.js",
   "src/js/app.js"
  ],
+ "contracts": [
+  "3",
+  "4",
+  "5",
+  "6",
+  "7",
+  "8",
+  "9",
+  "10",
+  "11",
+  "12"
+ ],
  "extract": {
-  "skills/keyboard-mapper/CONTRACT.md": [
+  "skills/input-validator/CONTRACT.md": [
    "3",
    "5",
-   "7",
    "8",
-   "9",
-   "12"
+   "10"
   ],
-  "skills/i18n-themes/CONTRACT.md": [
+  "skills/lookahead-engine/CONTRACT.md": [
    "3",
    "7",
+   "9"
+  ],
+  "skills/scoring-storage/CONTRACT.md": [
+   "3",
    "8",
-   "10",
    "12"
   ]
  },
  "forbidden": [
   {
-   "files": "src/**/*",
+   "files": [
+    "src/**/*.html",
+    "src/**/*.css",
+    "src/**/*.js"
+   ],
    "pattern": "https?://(?!www\\.w3\\.org/2000/svg)",
    "why": "external URL"
   },
@@ -548,14 +533,24 @@ After all checks the runner stops at Checkpoint B.
    "why": "HTML injection"
   },
   {
-   "files": "src/**/*.js",
+   "files": [
+    "src/js/app.js",
+    "src/js/core/*.js",
+    "src/js/modules/[!i]*.js",
+    "src/js/modules/i1*.js"
+   ],
    "pattern": "keydown|keyup|keypress",
-   "why": "input-validator is out of scope"
+   "why": "only input-validator handles keys"
   },
   {
    "files": "src/js/**/*.js",
    "pattern": "^\\s*(import|export)\\s|\\bimport\\s*\\(|\\bfetch\\s*\\(|XMLHttpRequest|serviceWorker",
    "why": "does not work on file://"
+  },
+  {
+   "files": "src/js/**/*.js",
+   "pattern": "Date\\.now|performance\\.now|new Date|\\bAudio\\b|AudioContext",
+   "why": "timing and sound are out of scope"
   },
   {
    "files": "src/index.html",
@@ -568,8 +563,12 @@ After all checks the runner stops at Checkpoint B.
    "why": "colour literal outside themes.css"
   },
   {
-   "files": "src/**/*",
-   "pattern": "sk-key--(next|pressed|error)|superkeyboard\\.v1\\.(layouts|texts|scores)",
+   "files": [
+    "src/**/*.html",
+    "src/**/*.css",
+    "src/**/*.js"
+   ],
+   "pattern": "sk-key--pressed|superkeyboard\\.v1\\.(layouts|scores)",
    "why": "reserved name"
   }
  ],
@@ -577,6 +576,7 @@ After all checks the runner stops at Checkpoint B.
   "file": "src/index.html",
   "pack": "src/data/i18n/hr.js",
   "ids": [
+   "sk-top",
    "sk-header",
    "sk-mode-nav",
    "sk-mode-learning",
@@ -585,18 +585,36 @@ After all checks the runner stops at Checkpoint B.
    "sk-settings",
    "sk-select-language",
    "sk-select-keyboard",
+   "sk-keyboard-size",
+   "sk-select-typing-mode",
+   "sk-text-length",
+   "sk-text-folder",
    "sk-select-theme",
    "sk-select-font",
+   "sk-font-size-group",
+   "sk-font-size-label",
    "sk-font-decrease",
    "sk-font-increase",
    "sk-font-size",
    "sk-text-panel",
    "sk-text-display",
+   "sk-typing-bar",
+   "sk-progress",
+   "sk-errors",
+   "sk-restart",
+   "sk-new-text",
+   "sk-text-info",
+   "sk-hint",
+   "sk-load-info",
    "sk-keyboard",
    "sk-status"
   ]
  },
  "contractCheck": "specs/acceptance/contract-check.html",
+ "appTest": {
+  "page": "src/index.html",
+  "script": "specs/acceptance/app-test.js"
+ },
  "boot": {
   "page": "src/index.html",
   "contains": [

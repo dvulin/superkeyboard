@@ -39,7 +39,7 @@ STATE = REPORTS / "pipeline-state.json"
 SUMMARY = REPORTS / "checkpoint_summary.md"
 STOP_FILE = REPORTS / "stop-request"
 AGENTS = ("planner", "worker", "validator")
-CONTROL = (".gitignore", ".gitattributes", "opencode.json", "specs/", "tools/", "docs/")  # files the project manager or owner may change
+CONTROL = (".gitignore", ".gitattributes", "opencode.json", "specs/", "tools/", "docs/", "src/texts/")  # files the project manager or owner may change
 POLL_S = 15
 LOCK_PORT = 47631  # held while the runner works, so that two runners never share the repo
 AGENT_TIMEOUT_S = 60 * 60
@@ -326,7 +326,8 @@ def failure_note(problems: list[str]) -> str:
 def static_problems(spec: Spec, only: list[str] | None = None) -> list[str]:
     out = []
     for rule in spec.manifest.get("forbidden", []):
-        for path in sorted(ROOT.glob(rule["files"])):
+        globs = rule["files"] if isinstance(rule["files"], list) else [rule["files"]]
+        for path in sorted({p for g in globs for p in ROOT.glob(g)}):
             rel = path.relative_to(ROOT).as_posix()
             if not path.is_file() or (only is not None and rel not in only):
                 continue
@@ -384,7 +385,7 @@ def browse(page: str, *extra: str) -> str:
         raise Stop("no Edge or Chrome found for the browser check")
     with tempfile.TemporaryDirectory(dir=REPORTS, prefix="browser-", ignore_cleanup_errors=True) as profile:
         cmd = [browser, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions", f"--user-data-dir={profile}",
-               "--window-size=1366,768", "--virtual-time-budget=5000", *extra, (ROOT / page).as_uri()]
+               "--window-size=1440,1000", "--virtual-time-budget=5000", *extra, (ROOT / page).as_uri()]
         if hasattr(os, "geteuid") and os.geteuid() == 0:
             cmd.insert(1, "--no-sandbox")
         try:
@@ -394,18 +395,41 @@ def browse(page: str, *extra: str) -> str:
     return p.stdout
 
 
-def browser_problems(spec: Spec) -> tuple[list[str], str]:
-    dom = browse(spec.manifest["contractCheck"], "--dump-dom")
-    m = re.search(r'<pre id="sk-check-result">(.*?)</pre>', dom, re.S)
+def check_page(page: str) -> tuple[int, int, list[str]]:
+    """Open a test page that writes its result into <pre id="sk-check-result">. Returns passed, total, failures."""
+    m = re.search(r'<pre id="sk-check-result"[^>]*>(.*?)</pre>', browse(page, "--dump-dom"), re.S)
     if not m:
-        raise Stop("the browser returned no contract check result")
+        return 0, 1, [f"{page}: no test result; the page or the test script stopped early"]
     lines = m.group(1).replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").strip().split("\n")
-    out = [] if lines[0].startswith("PASS") else [f"contract check: {x}" for x in lines if x.startswith("FAIL")] or [f"contract check: {lines[0]}"]
+    head = re.match(r"(?:PASS|FAIL) (\d+)/(\d+)", lines[0])
+    if not head:
+        return 0, 1, [f"{page}: {lines[0]}"]
+    return int(head.group(1)), int(head.group(2)), [f"{Path(page).stem}: {x}" for x in lines if x.startswith("FAIL ") and x != lines[0]]
+
+
+def app_test_page(rule: dict) -> str:
+    """The real app page plus a test script, written to reports/ so that src/ stays clean."""
+    page, script = Path(rule["page"]), rule["script"]
+    html = read(ROOT / page).replace("<head>", f'<head>\n<base href="../{page.parent.as_posix()}/">', 1)
+    up = "../" * len(page.parent.parts)
+    write(REPORTS / "app-test.html", html.replace("</body>", f'<script defer src="{up}{script}"></script>\n</body>', 1))
+    return "reports/app-test.html"
+
+
+def browser_problems(spec: Spec) -> tuple[list[str], str]:
+    pages = [spec.manifest["contractCheck"]]
+    if "appTest" in spec.manifest:
+        pages.append(app_test_page(spec.manifest["appTest"]))
+    results = [check_page(p) for p in pages]
+    out = [x for r in results for x in r[2]]
     boot = spec.manifest["boot"]
     dom = browse(boot["page"], "--dump-dom")
     out += [f"{boot['page']}: {s} not found after boot" for s in boot["contains"] if s not in dom]
     out += [f"{boot['page']}: {s} found {dom.count(s)} times after boot, expected {n}" for s, n in boot["count"].items() if dom.count(s) != n]
-    return out, lines[0]
+    passed, total = sum(r[0] for r in results), sum(r[1] for r in results)
+    if passed != total and not out:
+        out.append(f"{passed}/{total} checks passed")
+    return out, f"{'FAIL' if out else 'PASS'} {passed}/{total}"
 
 
 # ---------- phases ----------
@@ -504,7 +528,7 @@ def build(spec: Spec) -> None:
         say(f"korak {s['id']}/{len(steps)}: {s['title']}")
         body = (f"# Step {s['id']} of task {spec.id}\n\n```json\n{json.dumps(s, ensure_ascii=False, indent=2)}\n```\n\n"
                 f"Files that exist already: {', '.join(git('ls-files', 'src').split())}\n\n{spec.pick(s['specRefs'])}")
-        work(spec, f"step-{s['id']:02d}", body, s["files"], lambda s=s: static_problems(spec, s["files"]))
+        work(spec, f"step-{s['id']:02d}", body, s["files"], lambda s=s: static_problems(spec, s["files"]) + [f"{f}: not changed by this step" for f in s["files"] if f not in changed_files()])
         sha = commit(s["files"], f"{spec.id} step {s['id']}: {s['title']}") or git("rev-parse", "--short", "HEAD").strip()
         with (REPORTS / f"{spec.id}-handoff.md").open("a", encoding="utf-8", newline="\n") as f:
             f.write(f"[x] step {s['id']} {sha} {s['title']}\n")
@@ -523,9 +547,10 @@ def validate(spec: Spec) -> None:
     if problems:
         files = spec.manifest["workerFiles"]
         say(f"provjere: {len(problems)} grešaka, worker ispravlja")
-        refs = [k for k in spec.sections if k not in ("1", "2", "13", "14", "15", "16")]
+        refs = spec.manifest["contracts"]
         body = (f"# Repair task {spec.id}\n\nThe automatic acceptance checks failed. Find the cause and fix it. You may edit: {', '.join(files)}\n"
-                f"The test is `{spec.manifest['contractCheck']}` with the script next to it. It is correct; do not edit it.\n"
+                f"The tests are in `{Path(spec.manifest['contractCheck']).parent.as_posix()}`. Do not edit them. If a test contradicts "
+                f"the contracts below, answer with a line `BLOCKED: <reason>`.\n"
                 f"{failure_note(problems)}\n{spec.pick(refs)}")
         work(spec, "repair", body, files, all_problems)
         commit(files, f"{spec.id}: fix acceptance check failures")
@@ -533,6 +558,8 @@ def validate(spec: Spec) -> None:
     result = browser_problems(spec)[1]
     shot = REPORTS / f"{spec.id}-screenshot.png"
     browse(spec.manifest["boot"]["page"], f"--screenshot={shot}")
+    if "appTest" in spec.manifest:
+        browse("reports/app-test.html", f"--screenshot={REPORTS / f'{spec.id}-screenshot-test.png'}")
     say(f"automatske provjere: {result}")
 
     SUMMARY.unlink(missing_ok=True)
@@ -568,7 +595,9 @@ def merge(spec: Spec) -> None:
         # delete files that this branch stopped tracking. fetch refuses anything but a fast-forward.
         git("fetch", "-q", ".", f"{spec.branch}:main")
         git("switch", "-q", "main")
-    git("push", "-q", "origin", "main")
+    if not git("tag", "--list", spec.id).strip():
+        git("tag", spec.id, "main")
+    git("push", "-q", "origin", "main", "--tags")
     save_state(phase="done", message="spojeno u main i poslano na GitHub")
     say(f"{spec.id} je spojen u main i poslan na GitHub.")
 

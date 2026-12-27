@@ -35,3 +35,7 @@ reports/
 
 # Files the Claude app saves next to the project
 Claude outputs/
+
+# Own texts stay on this computer; only the built-in ones are published
+src/texts/*
+!src/texts/primjer-*.txt

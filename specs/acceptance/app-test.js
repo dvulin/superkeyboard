@@ -1,0 +1,196 @@
+/* Types with simulated keys inside the real index.html. Owned by the project manager; workers must not edit it.
+   tools/pipeline.py adds this script to a copy of the page in reports/. */
+window.addEventListener("load", async function () {
+  "use strict";
+  const results = [], $ = (id) => document.getElementById(id);
+  const eq = (a, b, what) => (Object.is(a, b) ? "" : `${what}: got ${JSON.stringify(a)}, expected ${JSON.stringify(b)}`);
+  const first = (...p) => p.find(Boolean) || "";
+  async function check(name, fn) {
+    let problem;
+    try { problem = (await fn()) || ""; } catch (err) { problem = "threw " + err; }
+    results.push([!problem, name, problem]);
+  }
+
+  const panel = $("sk-text-panel"), display = $("sk-text-display"), kb = $("sk-keyboard"), mode = $("sk-select-typing-mode");
+  const S = window.SK.registry.getLanguage("hr").strings, text = [...S["text.sample"]], N = text.length, LENGTH = 154;
+  const index = window.SK.keyboardMapper.buildCharIndex(window.SK.keyboardMapper.loadLayout("hr-qwertz-iso"));
+
+  function press(key, code, init) {
+    const e = new KeyboardEvent("keydown", { key, code, bubbles: true, cancelable: true, ...init });
+    panel.dispatchEvent(e);
+    return e.defaultPrevented;
+  }
+  function type(chars) {
+    for (const c of chars) {
+      const t = index.get(c), alt = t.level === "altgr";
+      press(c, t.code, { shiftKey: t.level === "shift", ctrlKey: alt, altKey: alt, modifierAltGraph: alt });
+    }
+  }
+  const cell = (i) => display.children[i];
+  const has = (i, name) => cell(i).classList.contains("sk-cell--" + name);
+  const progress = () => $("sk-progress").textContent.trim();
+  const errors = () => $("sk-errors").textContent.trim();
+  const hint = () => $("sk-hint").textContent.trim();
+  const keys = (cls) => [...kb.querySelectorAll(".sk-key--" + cls)].map((k) => k.dataset.code).sort().join("+");
+  const next = () => [1, 2, 3].map((n) => keys("next-" + n)).join("/");
+  const setMode = (value) => change(mode, value);
+  const capFill = (code) => getComputedStyle(kb.querySelector(`[data-code="${code}"] .sk-key__cap`)).fill;
+
+  const box = (id) => $(id).getBoundingClientRect();
+  const change = (node, value) => { node.value = value; node.dispatchEvent(new Event("change", { bubbles: true })); };
+  async function loadFolder(files) {
+    let done = false;
+    const h = () => { done = true; };
+    document.addEventListener("sk:textsloaded", h);
+    const dt = new DataTransfer();
+    files.forEach((f) => dt.items.add(f));
+    $("sk-text-folder").files = dt.files;
+    $("sk-text-folder").dispatchEvent(new Event("change", { bubbles: true }));
+    for (let i = 0; i < 100 && !done; i++) await new Promise((ok) => setTimeout(ok, 10));
+    document.removeEventListener("sk:textsloaded", h);
+    await new Promise((ok) => setTimeout(ok, 20));
+  }
+
+  await check("start with a built-in text", () => {
+    const shown = display.textContent, t = window.SK.registry.texts().find((x) => x.text === shown);
+    if (!t) return "the text is not one of the built-in texts: " + shown.slice(0, 40);
+    const n = window.SK.scoringStorage.countChars(shown);
+    return first(eq(document.documentElement.dataset.skReady, "true", "ready"), eq($("sk-status").textContent.trim(), "", "status line"),
+      eq($("sk-text-length").value, "100", "default length"), eq(n >= 80 && n <= 120, true, `length in range (${n})`), eq($("sk-text-info").textContent.trim(), `${t.name} (${n})`, "text info"),
+      eq(display.children.length, [...shown].length, "cells"), eq(has(0, "current"), true, "cursor on the first character"), eq(progress(), `0 / ${[...shown].length}`, "progress"), eq(errors(), "0", "errors"),
+      eq(document.activeElement === panel, true, "panel is focused"), eq(hint(), "", "hint"), eq(mode.value, "strict", "default mode"), eq($("sk-load-info").textContent.trim(), "", "load info"),
+      eq($("sk-mode-text").disabled, false, "mode button"), eq($("sk-mode-text").getAttribute("aria-pressed"), "true", "aria-pressed"),
+      eq($("sk-mode-learning").disabled && $("sk-mode-computer").disabled, true, "other modes disabled"));
+  });
+
+  await check("page layout", () => {
+    const p = box("sk-text-panel"), k = box("sk-keyboard"), h = window.innerHeight, w = window.innerWidth;
+    const big = first(eq($("sk-keyboard-size").value, "75", "default size"), eq(Math.abs(k.width - 825) < 4, true, `keyboard width ${k.width}, expected 825`), eq(p.bottom <= k.top, true, "keyboard below the text"),
+      eq(h - k.bottom >= 0 && h - k.bottom <= 60, true, `keyboard at the bottom of the window (${Math.round(h - k.bottom)} px left)`), eq(p.height >= 0.3 * h, true, `text field height ${Math.round(p.height)} of ${h}`),
+      eq(Math.abs(p.width - 0.75 * w) < 30, true, `text field width ${Math.round(p.width)} of ${w}`));
+    if (big) return big;
+    change($("sk-keyboard-size"), "50");
+    const small = box("sk-keyboard").width;
+    change($("sk-keyboard-size"), "75");
+    return eq(Math.abs(small - 550) < 4, true, `keyboard width at 50 %: ${small}, expected 550`);
+  });
+
+  await check("new text and length", () => {
+    const before = display.textContent;
+    $("sk-new-text").click();
+    const p = first(eq(display.textContent !== before, true, "another text"), eq(document.activeElement === panel, true, "focus"));
+    if (p) return p;
+    change($("sk-text-length"), "2000");
+    return first(eq($("sk-text-info").textContent.includes(S["texts.nearest"]), true, "note about the nearest text"), eq($("sk-text-info").textContent.includes("primjer-14.txt"), true, "longest text"));
+  });
+
+  await check("a long text scrolls with the cursor", () => {
+    const long = display.textContent;
+    for (let i = 0; i < 6; i++) $("sk-font-increase").click();
+    $("sk-restart").click();
+    type([...long].slice(0, Math.floor(long.length * 0.9)));
+    const c = display.querySelector(".sk-cell--current").getBoundingClientRect(), p = box("sk-text-panel"), scrolled = panel.scrollTop;
+    for (let i = 0; i < 6; i++) $("sk-font-decrease").click();
+    return first(eq(scrolled > 0, true, "panel scrolled"), eq(c.top >= p.top && c.bottom <= p.bottom, true, "cursor visible"), eq(box("sk-text-panel").height <= window.innerHeight * 0.75, true, "panel does not grow with the text"));
+  });
+
+  await check("own texts from a folder", async () => {
+    change($("sk-text-length"), String(LENGTH));
+    await loadFolder([new File([text.join("") + "\r\n"], "moj.txt"), new File([" "], "prazno.txt"), new File(["αβ"], "grcki.txt"), new File(["x"], "slika.png")]);
+    const info = $("sk-load-info").textContent;
+    return first(eq(display.textContent, text.join(""), "text from the folder"), eq($("sk-text-info").textContent.trim(), `moj.txt (${LENGTH})`, "text info"),
+      eq(info.includes(`${S["texts.loaded"]} 1`), true, "loaded: " + info), eq(info.includes("prazno.txt") && info.includes("grcki.txt") && info.includes("αβ") && !info.includes("slika"), true, "skipped: " + info),
+      eq(document.activeElement === panel, true, "focus"), eq(next(), "KeyG+ShiftRight/KeyO/KeyJ", "lookahead"));
+  });
+
+  await check("lookahead strengths and wrong key are visible", () => {
+    const fills = ["KeyG", "KeyO", "KeyJ", "KeyQ"].map(capFill);
+    press("x", "KeyX");
+    fills.push(capFill("KeyX"));
+    const bg = getComputedStyle(cell(0)).backgroundColor;
+    return first(eq(new Set(fills).size, 5, "different key fills " + fills.join(" ")), eq(capFill("ShiftRight"), fills[0], "Shift has the same fill"),
+      eq(bg !== getComputedStyle(cell(1)).backgroundColor, true, "wrong character has its own background"));
+  });
+
+  await check("strict: a wrong key stops and warns", () => {
+    const p = first(eq(has(0, "current") && has(0, "rejected"), true, "cell"), eq(cell(0).dataset.typed, "x", "data-typed"), eq(errors(), "1", "errors"),
+      eq(progress(), `0 / ${N}`, "progress"), eq(keys("error"), "KeyX", "wrong key"), eq(next(), "KeyG+ShiftRight/KeyO/KeyJ", "lookahead stays"));
+    if (p) return p;
+    press("Backspace", "Backspace");
+    type("G");
+    return first(eq(has(0, "correct") && !has(0, "rejected"), true, "right key goes on"), eq(has(1, "current"), true, "cursor"), eq(keys("error"), "", "mark removed"),
+      eq(errors(), "1", "error stays counted"), eq(next(), "KeyO/KeyJ/KeyA", "lookahead moves"));
+  });
+
+  await check("strict: AltGr and the end of the text", () => {
+    const at = text.indexOf("@");
+    type(text.slice(1, at));
+    const p = first(eq(progress(), `${at} / ${N}`, "progress"), eq(keys("next-1"), "AltRight+KeyV", "keys for @"));
+    if (p) return p;
+    type(text.slice(at));
+    const q = first(eq(progress(), `${N} / ${N}`, "progress at the end"), eq(hint(), S["hint.done"], "hint"), eq(next(), "//", "no lookahead"), eq(errors(), "1", "errors"));
+    if (q) return q;
+    press("x", "KeyX");
+    return eq(errors(), "1", "keys after the end");
+  });
+
+  await check("restart", () => {
+    $("sk-restart").click();
+    return first(eq(progress(), `0 / ${N}`, "progress"), eq(errors(), "0", "errors"), eq(hint(), "", "hint"), eq(document.activeElement === panel, true, "focus"));
+  });
+
+  await check("free: type on, correct with Backspace", () => {
+    type("Go");
+    setMode("free");
+    const p = first(eq(progress(), `0 / ${N}`, "mode change starts again"), eq(document.activeElement === panel, true, "focus"));
+    if (p) return p;
+    type("Gx");
+    const q = first(eq(has(1, "wrong") && has(2, "current"), true, "wrong character is entered"), eq(cell(1).dataset.typed, "x", "data-typed"), eq(errors(), "1", "errors"), eq(keys("error"), "KeyX", "wrong key"));
+    if (q) return q;
+    press("Backspace", "Backspace");
+    const r = first(eq(has(1, "current") && !has(1, "wrong"), true, "deleted"), eq(errors(), "0", "corrected error is not counted"), eq(keys("error"), "", "mark removed"));
+    if (r) return r;
+    type(text.slice(1));
+    return first(eq(progress(), `${N} / ${N}`, "progress"), eq(errors(), "0", "errors at the end"), eq(hint(), S["hint.done"], "hint"));
+  });
+
+  await check("free: an error that stays", () => {
+    $("sk-restart").click();
+    type("x" + text.slice(1).join(""));
+    const p = first(eq(hint(), S["hint.finish"], "hint"), eq(errors(), "1", "errors"));
+    if (p) return p;
+    press("Enter", "Enter");
+    return first(eq(hint(), S["hint.done"], "Enter finishes"), eq(errors(), "1", "errors stay"));
+  });
+
+  await check("browser keys stay with the browser", () => {
+    $("sk-restart").click();
+    const r = first(eq(press("r", "KeyR", { ctrlKey: true }), false, "Ctrl+R"), eq(press("Tab", "Tab"), false, "Tab"), eq(press(" ", "Space", { repeat: true }), true, "Space does not scroll"));
+    return r || eq(progress(), `0 / ${N}`, "progress");
+  });
+
+  await check("hint without focus", () => {
+    panel.blur();
+    const away = hint();
+    panel.focus();
+    return first(eq(away, S["hint.focus"], "after blur"), eq(hint(), "", "after focus"));
+  });
+
+  await check("mode is stored", () => eq(JSON.parse(localStorage.getItem("superkeyboard.v1.typing")).typingMode, "free", "typingMode"));
+
+  await check("layout: Enter gap, font size group, page width", () => {
+    const cap = kb.querySelector('[data-code="Enter"] .sk-key__cap'), at = (x, y) => cap.isPointInFill(new DOMPoint(x, y));
+    const tops = [...$("sk-font-size-group").children].map((c) => { const b = c.getBoundingClientRect(); return b.top + b.height / 2; });
+    return first(eq(at(829, 150), true, "Enter lower part starts at 827"), eq(at(825.5, 150), false, "gap to the left neighbour"), eq(at(815, 116), true, "Enter upper part ends at 118"), eq(at(815, 119.5), false, "gap below the notch"),
+      eq(Math.max(...tops) - Math.min(...tops) < 6, true, "font size controls on one line"), eq(document.documentElement.scrollWidth <= window.innerWidth, true, "no horizontal scrollbar"),
+      eq($("sk-text-panel").contains($("sk-restart")), false, "restart is outside the text panel"));
+  });
+
+  // Leave a state worth a screenshot: free mode, one wrong character, cursor in the text.
+  type(text.slice(0, 11)); press("k", "KeyK"); type(text.slice(12, 20));
+  const out = document.createElement("pre"), ok = results.filter((r) => r[0]).length;
+  out.id = "sk-check-result";
+  out.hidden = true;
+  out.textContent = `${ok === results.length ? "PASS" : "FAIL"} ${ok}/${results.length}\n` + results.map((r) => `${r[0] ? "ok  " : "FAIL"} ${r[1]}${r[2] ? " -- " + r[2] : ""}`).join("\n");
+  document.body.append(out);
+});
