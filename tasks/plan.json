@@ -1,105 +1,56 @@
 {
   "schemaVersion": 1,
-  "taskId": "v0.2.1",
+  "taskId": "v0.2.2",
   "steps": [
     {
       "id": 1,
-      "module": "core",
-      "title": "Core sound module",
+      "module": "scoring-storage",
+      "title": "Live CPS in scoring-storage",
       "files": [
-        "src/js/core/sound.js"
+        "src/js/modules/scoring-storage.js"
       ],
       "dependsOn": [],
-      "specRefs": ["3", "6"],
+      "specRefs": ["2", "3", "5"],
       "notes": [
-        "New file; strict-mode IIFE that adds exactly one property, SK.sound (§3). This is the only file that touches the Web Audio API.",
-        "setVolume and play exactly as in §6: start value 50, any non-number ignored, play never throws, nothing happens at volume 0, for an unknown name or without window.AudioContext.",
-        "Create the AudioContext lazily at the first audible play and keep it; if state is suspended call resume() and catch the rejected promise.",
-        "One new oscillator and one new gain node per call into destination, overlapping sounds allowed; use exactly the values of the §6 table.",
-        "No DOM lookup by ID, no other SK property, no Date.now and no new Audio."
+        "Edit in place; keep all existing behaviour, especially formatTime and the stopwatch timing logic, unchanged.",
+        "Add exactly the two new pure functions of §5.1, cps(session, ms) and formatCps(value), and export them on SK.scoringStorage together with what already exists.",
+        "cps: 0 when ms <= 0; otherwise count positions i < typed.length with typed[i] === chars[i] over ms / 1000; in strict every entry of typed is correct, in free wrong characters do not count until corrected.",
+        "formatCps: one decimal, comma separator, e.g. 0,0 / 3,4 / 12,0; negative or non-finite input returns 0,0.",
+        "initStopwatch gains the optional third field cpsOutput of its options object. Follow the §5.2 table exactly: 0,0 at start and on kind new; refreshed on every sk:typingchange and at every existing 200 ms refresh while running, showing 0,0 while elapsed < 1000 ms; the final value also below 1000 ms when session.done becomes true, and it stays until new. The session used is the one from the last sk:typingchange.",
+        "The stopwatch itself does not change; only add the cpsOutput text updates. No DOM lookup other than the passed-in cpsOutput, no Date.now, no new SK property besides the exports above."
       ]
     },
     {
       "id": 2,
-      "module": "input-validator+core",
-      "title": "Event detail kind and the textView follow fix",
-      "files": [
-        "src/js/modules/input-validator.js",
-        "src/js/core/text-view.js"
-      ],
-      "dependsOn": [],
-      "specRefs": ["3", "5", "10"],
-      "notes": [
-        "Edit both files in place; keep everything this spec does not change.",
-        "input-validator: the detail of sk:typingchange gets one more field, kind, with exactly the four values of the §5 table; session and key stay as they are and the event is still dispatched only when the session changed.",
-        "text-view: fix follow() per §10.1 — compare the cell position cellRect.top - scrollerRect.top without adding scrollTop, and set the new scrollTop to the old one plus the distance of the cell from the centre, limited to the scroll range.",
-        "Only input-validator listens to key events; text-view stays without timers and without performance.now."
-      ]
-    },
-    {
-      "id": 3,
-      "module": "i18n-themes",
-      "title": "Volume in the UI state",
-      "files": [
-        "src/js/modules/i18n-themes.js"
-      ],
-      "dependsOn": [],
-      "specRefs": ["3", "7"],
-      "notes": [
-        "Edit in place; keep the existing language, theme, font and font-size behaviour.",
-        "§7 is the whole storage change: one more field volume (integer 0–100, default 50) in superkeyboard.v1.ui; do not add, rename or restructure any storage key.",
-        "applyVolume(percent) rounds and clamps to 0–100, updates the UI state, does not persist, makes no sound and returns the applied integer.",
-        "getUiState() and the detail of sk:uichange also contain volume; init sets controls.volume from the state although the control may be missing, and on its change event applies, persists and dispatches sk:uichange."
-      ]
-    },
-    {
-      "id": 4,
-      "module": "scoring-storage",
-      "title": "Stopwatch and the pickText fix",
-      "files": [
-        "src/js/modules/scoring-storage.js"
-      ],
-      "dependsOn": [2],
-      "specRefs": ["3", "5", "8"],
-      "notes": [
-        "Edit in place; everything about the text library stays as it is except §8.3.",
-        "formatTime is pure: m:ss rounded down, and with tenths the form written in §8.1, also rounded down; negative or non-number behaves like 0.",
-        "initStopwatch writes 0:00 into output.textContent, listens to sk:typingchange on document and follows the §8.2 table; the 200 ms interval runs only while the stopwatch runs and is cleared when it stops; elapsed() also answers after the end.",
-        "Measure with the difference of two now() values, never by counting intervals; now() defaults to performance.now and may be passed in for tests.",
-        "§8.3: choose among all in-range texts when every candidate is called lastName, instead of returning null."
-      ]
-    },
-    {
-      "id": 5,
-      "module": "ui",
-      "title": "Page: volume control, stopwatch output, low-window keyboard",
+      "module": "page",
+      "title": "Logo, wide wrapping settings bar, CPS output",
       "files": [
         "src/index.html",
         "src/css/base.css"
       ],
-      "dependsOn": [1],
-      "specRefs": ["3", "4", "9", "11"],
+      "dependsOn": [],
+      "specRefs": ["2", "3", "4", "6"],
       "notes": [
-        "index.html: add exactly the two elements of the §9 table, #sk-volume last in #sk-settings and #sk-time first in #sk-typing-bar, each ID once, with the label elements the table names; keep every other existing element, ID and attribute.",
-        "index.html: add <script defer src=\"js/core/sound.js\"></script> directly after js/core/text-view.js (§4); classic scripts only, no type=\"module\", no external URL.",
-        "The translation keys settings.volume and typing.time are already in the language pack (§11, written by the runner); do not edit any data file.",
-        "base.css: the value styles of #sk-time, #sk-progress and #sk-errors, the about 6rem width of #sk-volume and the new #sk-keyboard width exactly as written in §9; no colour literals here, they belong to themes.css, and no other rule changes."
+        "Edit both files in place; keep everything this spec does not change.",
+        "index.html §6.1: add <link rel=\"icon\" type=\"image/svg+xml\" href=\"img/logo.svg\"> in <head>; inside #sk-top add a new div.sk-brand on the left containing <img id=\"sk-logo\" src=\"img/logo.svg\" alt=\"\"> next to the existing #sk-header, vertically centred; the mode buttons stay on the right as today. Every ID occurs exactly once.",
+        "index.html §6.3: add <output id=\"sk-cps\"> directly after #sk-progress in #sk-typing-bar, preceded by a visible <label for=\"sk-cps\" data-i18n=\"typing.cps\">. The key typing.cps already exists in the language pack written by the runner (§8); do not edit any data file (src/img/logo.svg and src/data/i18n/hr.js are runner-owned, §4).",
+        "index.html §6.2: every direct child of #sk-settings must be a div.sk-field wrapping exactly one label with its control (for #sk-text-folder: the hidden input and its label), except #sk-font-size-group which stays as it is. Order, IDs, labels and attributes of all controls stay exactly as they are; no control is removed, added or renamed.",
+        "base.css §6.1/§6.2/§6.3: #sk-logo height 36px, width auto; #sk-top as wide as #sk-settings; #sk-settings fills at least 95% of the window width with no maximum width and no horizontal scrollbar; .sk-field never breaks inside, the bar wraps only between fields, column gap clamp(0.75rem, 1.5vw, 2rem), small row gap, content centred; fields use one row when they fit, otherwise as few rows as possible. #sk-cps gets the same size and weight as #sk-time, #sk-progress, #sk-errors plus a minimum width so the row does not jump; make all #sk-typing-bar labels look the same (today the time label is darker).",
+        "No colour literals in base.css (they belong to themes.css, §3); no external URLs, no ES modules, no fetch."
       ]
     },
     {
-      "id": 6,
+      "id": 3,
       "module": "app",
-      "title": "Wiring in app.js",
+      "title": "Wire #sk-cps into the stopwatch",
       "files": [
         "src/js/app.js"
       ],
-      "dependsOn": [1, 2, 3, 4, 5],
-      "specRefs": ["3", "5", "6", "7", "8", "10"],
+      "dependsOn": [1, 2],
+      "specRefs": ["2", "3", "4", "7"],
       "notes": [
-        "Edit in place; keep the existing boot order and follow §10.2 exactly, including the rule that a throwing initStopwatch is reported and the start continues.",
-        "Pass volume: #sk-volume in the controls of SK.i18nThemes.init and call SK.sound.setVolume(getUiState().volume) right after it.",
-        "On sk:typingchange: char plays key or error according to key.correct, backspace and end play key, new plays nothing; on sk:uichange, setVolume and play a sample only when detail.volume differs from the last volume.",
-        "app.js adds nothing to SK and contains no sound, time, typing, text or storage logic; all connections go through DOM events on document, and this file has no key event listener."
+        "Edit in place; pass cpsOutput: #sk-cps in the options object of the existing SK.scoringStorage.initStopwatch call. Nothing else changes.",
+        "app.js stays without key event listeners, timers, performance.now or any other new wiring; the element lookup follows the existing pattern of this file."
       ]
     }
   ]
