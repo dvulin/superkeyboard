@@ -132,15 +132,11 @@
     if (s === null || typeof s !== "object") {
       return s;
     }
-    if (s.done || s.typed.length === 0) {
+    if (s.typingMode !== "free" || s.done || s.typed.length === 0) {
       return s;
     }
     var typed = s.typed.slice(0, -1);
-    var errors = s.errors;
-    if (s.typingMode === "free") {
-      errors = countErrors(s.chars, typed);
-    }
-    return makeSession(s.chars, s.typingMode, typed, s.rejected, errors, false);
+    return makeSession(s.chars, "free", typed, null, countErrors(s.chars, typed), false);
   }
 
   /**
