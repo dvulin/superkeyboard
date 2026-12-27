@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "taskId": "v0.1",
+  "steps": [
+    {
+      "id": 1,
+      "module": "core",
+      "title": "Core globals: registry, errors, storage",
+      "files": [
+        "src/js/core/registry.js",
+        "src/js/core/errors.js",
+        "src/js/core/storage.js"
+      ],
+      "dependsOn": [],
+      "specRefs": ["3", "4", "8", "12"],
+      "notes": [
+        "Each file is a strict-mode IIFE (§3) that adds exactly one property to SK: registry, errors, storage.",
+        "registry: addKeyboard/addLanguage never throw and do no validation; the getters return the registered objects or null, in registration order.",
+        "errors: SkError extends Error and keeps code and detail as properties; reportError dispatches sk:error on document with detail {code, detail}.",
+        "storage: readState/writeState never throw; implement the SK-LS-001 / SK-LS-002 reporting and the default/field rules of §8 exactly as written.",
+        "Vanilla JS only: no import, export, fetch, innerHTML; nothing loaded from the network."
+      ]
+    },
+    {
+      "id": 2,
+      "module": "core",
+      "title": "Stylesheets and static UI shell",
+      "files": [
+        "src/css/themes.css",
+        "src/css/base.css",
+        "src/index.html"
+      ],
+      "dependsOn": [1],
+      "specRefs": ["2", "3", "4", "6", "7"],
+      "notes": [
+        "index.html: classic <script defer> tags in the order given in §4, with src/ relative paths only.",
+        "Every ID of §6 appears exactly once; visible text uses data-i18n / data-i18n-attr keys from the pack; A−, A+ and <title>/<noscript> are the only literal text.",
+        "themes.css holds all colour literals under :root[data-theme=\"light\"] and :root[data-theme=\"dark\"]; base.css and keyboard.css may not contain any.",
+        "Layout must satisfy §6: no horizontal scrollbar from 360 px up, everything visible at 1366x768, visible focus outline on every control."
+      ]
+    },
+    {
+      "id": 3,
+      "module": "i18n-themes",
+      "title": "Module i18n-themes",
+      "files": [
+        "src/js/modules/i18n-themes.js"
+      ],
+      "dependsOn": [1, 2],
+      "specRefs": ["3", "4", "6", "7", "8", "10", "12"],
+      "notes": [
+        "IIFE wrapper (§3) adding only SK.i18nThemes; the full function list, markup hooks, value ranges and events are in §10.",
+        "Use SK.registry for lookups and SK.storage with the key superkeyboard.v1.ui; never read or write localStorage directly, never look up elements by ID — app.js passes them in (AD-5).",
+        "init applies theme, font and size before loading the language, fills the three selects and translates the options inside them.",
+        "A user change applies, persists the whole state and only then dispatches sk:languagechange / sk:uichange on document."
+      ]
+    },
+    {
+      "id": 4,
+      "module": "keyboard-mapper",
+      "title": "Module keyboard-mapper and key styles",
+      "files": [
+        "src/js/modules/keyboard-mapper.js",
+        "src/css/keyboard.css"
+      ],
+      "dependsOn": [1, 2],
+      "specRefs": ["3", "4", "5", "6", "7", "8", "9", "12"],
+      "notes": [
+        "IIFE wrapper adding only SK.keyboardMapper; validateLayout reports every violation with the rule ID prefix and never throws whatever raw is.",
+        "renderKeyboard uses createElementNS/textContent only, no width/height attributes, and produces the classes of §7; never define the reserved classes of §7.",
+        "Use SK.registry for the layout list and SK.storage with the key superkeyboard.v1.keyboard; no DOM lookup by ID (AD-5).",
+        "keyboard.css styles only the classes listed in §7 and takes colours from the custom properties; no colour literals, no reserved state classes."
+      ]
+    },
+    {
+      "id": 5,
+      "module": "core",
+      "title": "Boot and wiring",
+      "files": [
+        "src/js/app.js"
+      ],
+      "dependsOn": [1, 2, 3, 4],
+      "specRefs": ["3", "6", "9", "10", "11", "12"],
+      "notes": [
+        "IIFE wrapper that adds nothing to SK; boot and wiring only — no layout, language or storage logic (§11).",
+        "Follow the four boot steps in order, report a failing init and continue, render the error list once more and only then set data-sk-ready=\"true\".",
+        "Error list format and the isReady() fallback are in §12; re-render on sk:languagechange.",
+        "No keydown/keyup/keypress listener anywhere in src/."
+      ]
+    }
+  ]
+}
