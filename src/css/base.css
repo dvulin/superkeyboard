@@ -24,7 +24,7 @@ body {
   line-height: 1.35;
 }
 
-/* ---- top row: title and mode buttons ---- */
+/* ---- top row: logo, title and mode buttons ---- */
 
 #sk-top {
   display: flex;
@@ -32,7 +32,20 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 0.25rem 0.75rem;
-  width: min(100% - 1rem, 1100px);
+  width: max(100%, 95vw);
+}
+
+.sk-brand {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.75rem;
+  white-space: nowrap;
+}
+
+#sk-logo {
+  height: 36px;
+  width: auto;
 }
 
 #sk-header {
@@ -72,12 +85,22 @@ body {
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 0.4rem 0.8rem;
-  width: min(100% - 1rem, 1100px);
+  row-gap: 0.4rem;
+  column-gap: clamp(0.75rem, 1.5vw, 2rem);
+  width: max(100%, 95vw);
   padding: 0.5rem 0.75rem;
   background: var(--sk-panel-bg);
   border: 1px solid var(--sk-border);
   border-radius: 8px;
+}
+
+/* One label and its control; the bar wraps only between fields. */
+.sk-field {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
 }
 
 #sk-settings label {
@@ -257,7 +280,8 @@ input:focus,
   border-radius: 8px;
 }
 
-#sk-typing-bar label {
+#sk-typing-bar label,
+#sk-typing-bar span[data-i18n="typing.time"] {
   color: var(--sk-muted);
   font-size: 0.85rem;
 }
@@ -270,7 +294,8 @@ input:focus,
 
 #sk-typing-bar #sk-time,
 #sk-typing-bar #sk-progress,
-#sk-typing-bar #sk-errors {
+#sk-typing-bar #sk-errors,
+#sk-typing-bar #sk-cps {
   min-width: 3.2rem;
   text-align: center;
   font-size: 1.25rem;
