@@ -1,91 +1,124 @@
 {
   "schemaVersion": 1,
-  "taskId": "v0.1",
+  "taskId": "v0.2",
   "steps": [
     {
       "id": 1,
       "module": "core",
-      "title": "Core globals: registry, errors, storage",
+      "title": "Registry text API and storage missing-field rule",
       "files": [
         "src/js/core/registry.js",
-        "src/js/core/errors.js",
         "src/js/core/storage.js"
       ],
       "dependsOn": [],
-      "specRefs": ["3", "4", "8", "12"],
+      "specRefs": ["3", "4", "8"],
       "notes": [
-        "Each file is a strict-mode IIFE (§3) that adds exactly one property to SK: registry, errors, storage.",
-        "registry: addKeyboard/addLanguage never throw and do no validation; the getters return the registered objects or null, in registration order.",
-        "errors: SkError extends Error and keeps code and detail as properties; reportError dispatches sk:error on document with detail {code, detail}.",
-        "storage: readState/writeState never throw; implement the SK-LS-001 / SK-LS-002 reporting and the default/field rules of §8 exactly as written.",
-        "Vanilla JS only: no import, export, fetch, innerHTML; nothing loaded from the network."
+        "Edit both files in place; keep everything this spec does not change.",
+        "registry: add addTexts(list) and texts() exactly as in §4; addTexts never throws.",
+        "storage: only the readState rule of §8 changes — a field missing from an otherwise valid stored object gets its default without an error; a present but invalid field still gets its default and is named in one SK-LS-002. Everything else in the file stays as it is.",
+        "Strict-mode IIFE per §3; no import, export, fetch, innerHTML."
       ]
     },
     {
       "id": 2,
-      "module": "core",
-      "title": "Stylesheets and static UI shell",
+      "module": "input-validator",
+      "title": "Module input-validator",
       "files": [
-        "src/css/themes.css",
-        "src/css/base.css",
-        "src/index.html"
+        "src/js/modules/input-validator.js"
       ],
       "dependsOn": [1],
-      "specRefs": ["2", "3", "4", "6", "7"],
+      "specRefs": ["3", "5", "8"],
       "notes": [
-        "index.html: classic <script defer> tags in the order given in §4, with src/ relative paths only.",
-        "Every ID of §6 appears exactly once; visible text uses data-i18n / data-i18n-attr keys from the pack; A−, A+ and <title>/<noscript> are the only literal text.",
-        "themes.css holds all colour literals under :root[data-theme=\"light\"] and :root[data-theme=\"dark\"]; base.css and keyboard.css may not contain any.",
-        "Layout must satisfy §6: no horizontal scrollbar from 360 px up, everything visible at 1366x768, visible focus outline on every control."
+        "New file; IIFE adding only SK.inputValidator (§3).",
+        "Implement the Session shape, the pure applyChar/applyBackspace rules and readKey of §5.1–§5.3 exactly as written; sessions are frozen, arrays frozen too, functions never change their input.",
+        "Only this module listens to keyboard events; keydown on the panel passed in, preventDefault then apply, dispatch sk:typingchange only when the session object changed (§5.4).",
+        "Persist via SK.storage with the key superkeyboard.v1.typing per §8; no DOM lookup by ID, elements come from init().",
+        "No Date.now/performance.now, no timing or speed logic."
       ]
     },
     {
       "id": 3,
-      "module": "i18n-themes",
-      "title": "Module i18n-themes",
+      "module": "core+lookahead",
+      "title": "Core textView and module lookahead-engine",
       "files": [
-        "src/js/modules/i18n-themes.js"
+        "src/js/core/text-view.js",
+        "src/js/modules/lookahead-engine.js"
       ],
-      "dependsOn": [1, 2],
-      "specRefs": ["3", "4", "6", "7", "8", "10", "12"],
+      "dependsOn": [1],
+      "specRefs": ["3", "7", "9", "10"],
       "notes": [
-        "IIFE wrapper (§3) adding only SK.i18nThemes; the full function list, markup hooks, value ranges and events are in §10.",
-        "Use SK.registry for lookups and SK.storage with the key superkeyboard.v1.ui; never read or write localStorage directly, never look up elements by ID — app.js passes them in (AD-5).",
-        "init applies theme, font and size before loading the language, fills the three selects and translates the options inside them.",
-        "A user change applies, persists the whole state and only then dispatches sk:languagechange / sk:uichange on document."
+        "Both new files; each a strict-mode IIFE adding exactly one SK property (§3).",
+        "textView: one span.sk-cell per entry of session.chars with the class and data-typed rules of §10; role=\"img\" and aria-label on host; createElement/textContent only, no innerHTML.",
+        "lookaheadEngine: compute/apply/markKey per §9.1; pure compute, lowest rank wins, modifier keys only for rank 1 with the Shift/AltGr side rules; codes without an element are skipped without an error.",
+        "The classes sk-cell--* and sk-key--next-*/--error are styled in later steps; here only apply/remove them."
       ]
     },
     {
       "id": 4,
-      "module": "keyboard-mapper",
-      "title": "Module keyboard-mapper and key styles",
+      "module": "scoring-storage",
+      "title": "Module scoring-storage (text library)",
       "files": [
-        "src/js/modules/keyboard-mapper.js",
-        "src/css/keyboard.css"
+        "src/js/modules/scoring-storage.js"
       ],
-      "dependsOn": [1, 2],
-      "specRefs": ["3", "4", "5", "6", "7", "8", "9", "12"],
+      "dependsOn": [1],
+      "specRefs": ["3", "8", "12"],
       "notes": [
-        "IIFE wrapper adding only SK.keyboardMapper; validateLayout reports every violation with the rule ID prefix and never throws whatever raw is.",
-        "renderKeyboard uses createElementNS/textContent only, no width/height attributes, and produces the classes of §7; never define the reserved classes of §7.",
-        "Use SK.registry for the layout list and SK.storage with the key superkeyboard.v1.keyboard; no DOM lookup by ID (AD-5).",
-        "keyboard.css styles only the classes listed in §7 and takes colours from the custom properties; no colour literals, no reserved state classes."
+        "New file; IIFE adding only SK.scoringStorage; only the text library of §12, no scoring, no timing (§1).",
+        "countChars/cleanText/decodeText/readFolder/pickText are pure except readFolder's file reading; follow the rule order of §12.2 exactly, including the decode fallback chain and the cleanText replacement order.",
+        "init reads superkeyboard.v1.textlength and superkeyboard.v1.texts via SK.storage (§8), dispatches the first sk:textchange; the folder-input flow and sk:textsloaded order are in §12.3.",
+        "No absolute paths; the folder comes only from the file input."
       ]
     },
     {
       "id": 5,
-      "module": "core",
-      "title": "Boot and wiring",
+      "module": "keyboard-mapper",
+      "title": "Keyboard size, Enter key path and key mark styles",
+      "files": [
+        "src/js/modules/keyboard-mapper.js",
+        "src/css/keyboard.css"
+      ],
+      "dependsOn": [1],
+      "specRefs": ["3", "6", "7", "8", "9"],
+      "notes": [
+        "Edit both files in place; keep existing behaviour this spec does not change.",
+        "keyboard-mapper: init accepts sizeSelect (§9.2), fills the size options, applies --sk-keyboard-scale on host at init and on change, persists layoutId and scalePercent together under superkeyboard.v1.keyboard (§8); the iso-enter notch gets the 2-unit inset of §7.",
+        "keyboard.css: only the selectors and rules of the keyboard table in §7, with the stated precedence (error over next-N, next-N over modifier/control fill); colours come from the custom properties, no colour literals, no transitions or animations on marks.",
+        "Do not add the reserved class sk-key--pressed or any out-of-scope feature."
+      ]
+    },
+    {
+      "id": 6,
+      "module": "ui",
+      "title": "Page layout: index.html, themes.css, base.css",
+      "files": [
+        "src/index.html",
+        "src/css/themes.css",
+        "src/css/base.css"
+      ],
+      "dependsOn": [2, 3, 4, 5],
+      "specRefs": ["3", "4", "6", "7"],
+      "notes": [
+        "index.html: add exactly the elements and attributes of §6.2, every ID once; keep all other existing elements, IDs and attributes; classic <script defer> tags in the order of §4, including the new core/text-view.js, modules/input-validator.js, modules/lookahead-engine.js and modules/scoring-storage.js; no type=\"module\".",
+        "Every data-i18n key used in index.html must exist in the language pack (the runner writes src/data/i18n/hr.js from §13; do not edit data files).",
+        "themes.css: add the four theme properties of §7 with the given values plus the three :root lookahead percentages; no other file gets colour literals.",
+        "base.css: the page column layout and the text styles of §6.1 and the text table of §7; no horizontal scrollbar from 360 px up; the panel is focusable with a visible outline.",
+        "#sk-text-folder is visually hidden but focusable and its label shows the focus outline; #sk-font-size-group never wraps."
+      ]
+    },
+    {
+      "id": 7,
+      "module": "app",
+      "title": "Wiring in app.js",
       "files": [
         "src/js/app.js"
       ],
-      "dependsOn": [1, 2, 3, 4],
-      "specRefs": ["3", "6", "9", "10", "11", "12"],
+      "dependsOn": [2, 3, 4, 5, 6],
+      "specRefs": ["3", "5", "6", "9", "10", "11", "12"],
       "notes": [
-        "IIFE wrapper that adds nothing to SK; boot and wiring only — no layout, language or storage logic (§11).",
-        "Follow the four boot steps in order, report a failing init and continue, render the error list once more and only then set data-sk-ready=\"true\".",
-        "Error list format and the isReady() fallback are in §12; re-render on sk:languagechange.",
-        "No keydown/keyup/keypress listener anywhere in src/."
+        "Edit in place; keep the existing boot steps 1–3 and pass sizeSelect to the keyboard, then follow §11 exactly, including the error-continue rule and the event table.",
+        "app.js adds nothing to SK and contains no typing, layout, language, text or storage logic; all connections go through DOM events on document.",
+        "Hint rules and their focus/blur updates are in §11; the lookahead re-apply on sk:layoutchange uses loadLayout and buildCharIndex from §3.",
+        "No keydown/keyup/keypress listener in this file (§3: only input-validator listens to keys)."
       ]
     }
   ]
