@@ -1,6 +1,6 @@
 # Task v0.1 — Project skeleton, HR QWERTZ layout, UI shell
 
-- **Status:** `APPROVED`
+- **Status:** `ACCEPTED`
 - **Branch:** `feat/v0.1-skeleton`
 - **Modules in scope:** `keyboard-mapper`, `i18n-themes`
 - **Precedence:** `AGENTS.md` > this spec > `tasks/plan.json`
