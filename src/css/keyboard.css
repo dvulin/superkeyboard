@@ -51,6 +51,36 @@
 }
 
 .sk-key__label--altgr {
-  font-size: 11px;
+  font-size: 14px;
   text-anchor: end;
+}
+
+/* Marks (§7): next-N must win over modifier/control fill, error over next-N.
+   No transitions or animations on marks. */
+.sk-key--next-1 .sk-key__cap {
+  fill: color-mix(in srgb, var(--sk-next) var(--sk-next-1), var(--sk-key-bg));
+}
+
+.sk-key--next-2 .sk-key__cap {
+  fill: color-mix(in srgb, var(--sk-next) var(--sk-next-2), var(--sk-key-bg));
+}
+
+.sk-key--next-3 .sk-key__cap {
+  fill: color-mix(in srgb, var(--sk-next) var(--sk-next-3), var(--sk-key-bg));
+}
+
+.sk-key--next-1 .sk-key__label,
+.sk-key--next-1 .sk-key__homing {
+  fill: var(--sk-next-fg);
+}
+
+.sk-key--error .sk-key__cap {
+  fill: var(--sk-wrong-bg);
+  stroke: var(--sk-error);
+  stroke-width: 3;
+}
+
+.sk-key--error .sk-key__label,
+.sk-key--error .sk-key__homing {
+  fill: var(--sk-wrong-fg);
 }

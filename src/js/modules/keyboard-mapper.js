@@ -3,6 +3,8 @@
 
   var STORAGE_KEY = "superkeyboard.v1.keyboard";
   var DEFAULT_LAYOUT_ID = "hr-qwertz-iso";
+  var DEFAULT_SCALE_PERCENT = 75;
+  var SIZES = [50, 75, 100, 125];
   var SVG_NS = "http://www.w3.org/2000/svg";
   var KEY_UNIT = 60;
   var INSET = 2;
@@ -16,9 +18,12 @@
   var LEVEL_MODIFIERS = { base: [], shift: ["Shift"], altgr: ["AltGr"] };
 
   var currentLayoutId = null;
+  var currentScalePercent = null;
+  var persistedLayoutId = null;
   var hostRef = null;
   var selectRef = null;
   var boundSelects = [];
+  var boundSizeSelects = [];
 
   /* ---- small helpers ---- */
 
@@ -40,6 +45,10 @@
 
   function isRegisteredLayoutId(v) {
     return typeof v === "string" && v !== "" && SK.registry.getKeyboard(v) !== null;
+  }
+
+  function isScalePercent(v) {
+    return SIZES.indexOf(v) !== -1;
   }
 
   /* ---- deep clone / deep freeze ---- */
@@ -399,7 +408,8 @@
     return cap;
   }
 
-  /** iso-enter: one path following the two V5 rectangles, notch at the lower left. */
+  /** iso-enter: one path following the two V5 rectangles, notch at the lower left.
+      The notch edges get the same 2-unit inset as every other edge (§7). */
   function makeEnterCap(X, Y, W, H) {
     var cap = document.createElementNS(SVG_NS, "path");
     cap.setAttribute("class", "sk-key__cap");
@@ -407,17 +417,17 @@
     var y0 = Y + INSET;
     var x1 = X + W - INSET;
     var y1 = Y + H - INSET;
-    var midY = Y + H / 2;
-    var stepX = X + 0.25 * KEY_UNIT;
+    var notchY = Y + H / 2 - INSET;
+    var notchX = X + 0.25 * KEY_UNIT + INSET;
     var d =
       "M " + (x0 + RADIUS) + " " + y0 +
       " L " + (x1 - RADIUS) + " " + y0 +
       " Q " + x1 + " " + y0 + " " + x1 + " " + (y0 + RADIUS) +
       " L " + x1 + " " + (y1 - RADIUS) +
       " Q " + x1 + " " + y1 + " " + (x1 - RADIUS) + " " + y1 +
-      " L " + stepX + " " + y1 +
-      " L " + stepX + " " + midY +
-      " L " + x0 + " " + midY +
+      " L " + notchX + " " + y1 +
+      " L " + notchX + " " + notchY +
+      " L " + x0 + " " + notchY +
       " L " + x0 + " " + (y0 + RADIUS) +
       " Q " + x0 + " " + y0 + " " + (x0 + RADIUS) + " " + y0 +
       " Z";
@@ -619,6 +629,49 @@
     }
   }
 
+  function fillSizeSelect(sizeSelect, wantedPercent) {
+    sizeSelect.length = 0;
+    for (var i = 0; i < SIZES.length; i += 1) {
+      var opt = document.createElement("option");
+      opt.value = String(SIZES[i]);
+      opt.textContent = SIZES[i] + " %";
+      sizeSelect.appendChild(opt);
+    }
+    if (isScalePercent(wantedPercent)) {
+      sizeSelect.value = String(wantedPercent);
+    }
+  }
+
+  function applyScale(host, percent) {
+    if (host === null || host === undefined || typeof host.style === "undefined" || typeof host.style.setProperty !== "function") {
+      return;
+    }
+    host.style.setProperty("--sk-keyboard-scale", String(percent / 100));
+  }
+
+  function onSizeChange(sizeSelect) {
+    var percent = parseInt(sizeSelect.value, 10);
+    if (!isScalePercent(percent)) {
+      return;
+    }
+    currentScalePercent = percent;
+    applyScale(hostRef, percent);
+    SK.storage.writeState(STORAGE_KEY, { layoutId: persistedLayoutId, scalePercent: percent });
+  }
+
+  function bindSizeChange(sizeSelect) {
+    for (var i = 0; i < boundSizeSelects.length; i += 1) {
+      if (boundSizeSelects[i].select === sizeSelect) {
+        return;
+      }
+    }
+    var handler = function () {
+      onSizeChange(sizeSelect);
+    };
+    sizeSelect.addEventListener("change", handler);
+    boundSizeSelects.push({ select: sizeSelect, handler: handler });
+  }
+
   function onLayoutChange(select) {
     var id = typeof select.value === "string" ? select.value : "";
     var prevId = currentLayoutId;
@@ -643,30 +696,39 @@
       return;
     }
 
-    SK.storage.writeState(STORAGE_KEY, { layoutId: id });
+    SK.storage.writeState(STORAGE_KEY, { layoutId: id, scalePercent: currentScalePercent });
+    persistedLayoutId = id;
     currentLayoutId = id;
     document.dispatchEvent(new CustomEvent("sk:layoutchange", { detail: { layoutId: id } }));
   }
 
   /**
-   * Reads superkeyboard.v1.keyboard, fills the select, loads and renders
-   * the layout and wires the change handler.
-   * @param {{host: Element, select: HTMLSelectElement}} options
+   * Reads superkeyboard.v1.keyboard, fills the selects, loads and renders
+   * the layout and wires the change handlers.
+   * @param {{host: Element, select: HTMLSelectElement, sizeSelect?: HTMLSelectElement}} options
    * @returns {{layout: Object | null, charIndex: Map | null}}
    */
   function init(options) {
     var opts = options !== null && typeof options === "object" ? options : {};
     hostRef = has(opts, "host") ? opts.host : null;
     selectRef = has(opts, "select") ? opts.select : null;
+    var sizeSelect = has(opts, "sizeSelect") && opts.sizeSelect !== null ? opts.sizeSelect : null;
 
     var state = SK.storage.readState(STORAGE_KEY, {
-      layoutId: { default: DEFAULT_LAYOUT_ID, isValid: isRegisteredLayoutId }
+      layoutId: { default: DEFAULT_LAYOUT_ID, isValid: isRegisteredLayoutId },
+      scalePercent: { default: DEFAULT_SCALE_PERCENT, isValid: isScalePercent }
     });
     var layoutId = state.layoutId;
+    currentScalePercent = state.scalePercent;
+    persistedLayoutId = layoutId;
 
     if (selectRef !== null && typeof selectRef.length === "number" && typeof selectRef.appendChild === "function") {
       fillSelect(selectRef, layoutId);
     }
+    if (sizeSelect !== null && typeof sizeSelect.length === "number" && typeof sizeSelect.appendChild === "function") {
+      fillSizeSelect(sizeSelect, currentScalePercent);
+    }
+    applyScale(hostRef, currentScalePercent);
 
     var layout = null;
     var charIndex = null;
@@ -686,6 +748,9 @@
 
     if (selectRef !== null && typeof selectRef.addEventListener === "function") {
       bindChange(selectRef);
+    }
+    if (sizeSelect !== null && typeof sizeSelect.addEventListener === "function") {
+      bindSizeChange(sizeSelect);
     }
 
     return { layout: layout, charIndex: charIndex };
