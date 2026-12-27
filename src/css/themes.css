@@ -1,0 +1,36 @@
+/* superkeyboard theme colours.
+   All colour literals of the app live here, under :root[data-theme="..."]. */
+
+:root {
+  /* Initial values; JS updates both on :root (font stack and size in px). */
+  --sk-text-font: Consolas, "Cascadia Mono", "DejaVu Sans Mono", monospace;
+  --sk-text-size: 28px;
+}
+
+:root[data-theme="light"] {
+  --sk-bg: #f5f6f8;
+  --sk-fg: #1b1f24;
+  --sk-muted: #5a6472;
+  --sk-accent: #0b63ce;
+  --sk-panel-bg: #ffffff;
+  --sk-border: #c9d0d8;
+  --sk-key-bg: #ffffff;
+  --sk-key-bg-special: #e6e9ed;
+  --sk-key-fg: #1b1f24;
+  --sk-key-border: #7d8894;
+  --sk-error: #b3261e;
+}
+
+:root[data-theme="dark"] {
+  --sk-bg: #14171a;
+  --sk-fg: #e8eaed;
+  --sk-muted: #a3acb8;
+  --sk-accent: #6ab0ff;
+  --sk-panel-bg: #1d2125;
+  --sk-border: #3a4149;
+  --sk-key-bg: #262b31;
+  --sk-key-bg-special: #1d2125;
+  --sk-key-fg: #e8eaed;
+  --sk-key-border: #77818c;
+  --sk-error: #ff8a80;
+}
