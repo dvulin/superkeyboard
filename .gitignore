@@ -1,0 +1,27 @@
+# Local environment and secrets — never committed (master rules)
+.env
+.env.local
+*.key
+*.pem
+e-mails/
+emails/
+api-keys/
+secrets/
+
+# Backups and agent tooling (master rules)
+backups/
+.uv/
+.tools/
+work/
+
+# Python environments; tools/gis/pyproject.toml + uv.lock ARE committed
+.venv/
+__pycache__/
+*.pyc
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
