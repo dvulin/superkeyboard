@@ -367,7 +367,7 @@
     // §10.2: stopwatch on #sk-time, before input-validator init; report and continue when it throws.
     if (SK.scoringStorage !== null && typeof SK.scoringStorage.initStopwatch === "function") {
       try {
-        SK.scoringStorage.initStopwatch({ output: byId("sk-time") });
+        SK.scoringStorage.initStopwatch({ output: byId("sk-time"), cpsOutput: byId("sk-cps") });
       } catch (err) {
         reportSafe(err);
       }
