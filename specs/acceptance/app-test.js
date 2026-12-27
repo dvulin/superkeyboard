@@ -69,7 +69,7 @@ window.addEventListener("load", async function () {
     return first(eq(document.documentElement.dataset.skReady, "true", "ready"), eq($("sk-status").textContent.trim(), "", "status line"),
       eq($("sk-text-length").value, "100", "default length"), eq(n >= 80 && n <= 120, true, `length in range (${n})`), eq($("sk-text-info").textContent.trim(), `${t.name} (${n})`, "text info"),
       eq(display.children.length, [...shown].length, "cells"), eq(has(0, "current"), true, "cursor on the first character"), eq(progress(), `0 / ${[...shown].length}`, "progress"), eq(errors(), "0", "errors"),
-      eq(document.activeElement === panel, true, "panel is focused"), eq(hint(), "", "hint"), eq(mode.value, "strict", "default mode"), eq($("sk-load-info").textContent.trim(), "", "load info"), eq($("sk-time").textContent.trim(), "0:00", "time"), eq($("sk-volume").value, "50", "volume"),
+      eq(document.activeElement === panel, true, "panel is focused"), eq(hint(), "", "hint"), eq(mode.value, "strict", "default mode"), eq($("sk-load-info").textContent.trim(), "", "load info"), eq($("sk-time").textContent.trim(), "0:00", "time"), eq($("sk-cps").textContent.trim(), "0,0", "CPS"), eq($("sk-volume").value, "50", "volume"),
       eq($("sk-mode-text").disabled, false, "mode button"), eq($("sk-mode-text").getAttribute("aria-pressed"), "true", "aria-pressed"),
       eq($("sk-mode-learning").disabled && $("sk-mode-computer").disabled, true, "other modes disabled"));
   });
@@ -217,6 +217,44 @@ window.addEventListener("load", async function () {
     const after = time();
     $("sk-restart").click();
     return first(eq(zero, "0:00", "restart"), eq(waiting, "0:00", "waits for the first key"), eq(running, "0:01", "runs"), eq(/^0:0\d,\d$/.test(end), true, "final time with tenths: " + end), eq(after, end, "stopped"), eq(time(), "0:00", "new attempt"));
+  });
+
+  await check("live CPS", async () => {
+    const cps = () => $("sk-cps").textContent.trim(), num = (t) => Number(t.replace(",", "."));
+    $("sk-restart").click();
+    const zero = cps();
+    type(text.slice(0, 12)); await wait(1300);
+    const a = cps(); await wait(1500);
+    const b = cps();
+    type(text.slice(12));
+    const end = cps(); await wait(500);
+    const after = cps();
+    $("sk-restart").click();
+    return first(eq(zero, "0,0", "restart"), eq(/^\d+,\d$/.test(a), true, "format: " + a), eq(num(a) > 0 && num(b) > 0 && num(b) < num(a), true, `falls during a pause: ${a} then ${b}`), eq(num(end) > num(b), true, "rises with typing: " + end), eq(after, end, "fixed at the end"), eq(cps(), "0,0", "new attempt"));
+  });
+
+  await check("logo", async () => {
+    const img = $("sk-logo"), icon = document.querySelector('link[rel="icon"]');
+    for (let i = 0; i < 50 && !img.complete; i++) await wait(10);
+    const b = img.getBoundingClientRect(), h = box("sk-header");
+    return first(eq(img.naturalWidth > 0, true, "image loaded"), eq(img.getAttribute("src"), "img/logo.svg", "src"), eq(icon && icon.getAttribute("href"), "img/logo.svg", "tab icon"), eq(Math.abs(b.height - 36) < 1, true, `height ${b.height}`),
+      eq(b.right <= h.left + 1 && Math.abs(b.top + b.height / 2 - h.top - h.height / 2) < 6, true, "title right next to the logo"), eq($("sk-header").textContent, S["app.title"], "title"));
+  });
+
+  await check("settings bar: width and wrapping", () => {
+    const bar = $("sk-settings"), wide = bar.getBoundingClientRect().width / window.innerWidth, problems = [];
+    for (const c of bar.children) if (!c.classList.contains("sk-field") && c.id !== "sk-font-size-group") problems.push("not a field: " + (c.id || c.tagName));
+    for (const w of [1440, 1000, 700, 500, 380]) {
+      document.body.style.width = w + "px";
+      const r = bar.getBoundingClientRect();
+      for (const f of bar.children) {
+        const parts = [...f.children].map((c) => c.getBoundingClientRect()).filter((b) => b.width > 4 && b.height > 4), mid = parts.map((b) => b.top + b.height / 2), name = f.textContent.trim().slice(0, 20);
+        if (parts.length && Math.max(...mid) - Math.min(...mid) > 8) problems.push(`"${name}" breaks at ${w} px`);
+        if (parts.some((b) => b.right > r.right + 1)) problems.push(`"${name}" overflows at ${w} px`);
+      }
+    }
+    document.body.style.width = "";
+    return first(eq(wide >= 0.95, true, `width ${Math.round(wide * 100)} % of the window`), eq(Math.abs(box("sk-top").width - box("sk-settings").width) < 2, true, "header as wide as the bar"), problems.slice(0, 4).join("; "));
   });
 
   await check("mode is stored", () => eq(JSON.parse(localStorage.getItem("superkeyboard.v1.typing")).typingMode, "free", "typingMode"));

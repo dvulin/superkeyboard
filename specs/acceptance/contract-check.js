@@ -569,6 +569,31 @@
     return first(eq(a, "0:00", "waits for the first character"), eq(b, "0:02", "runs"), eq(c, "1:02", "Backspace does not reset it"), eq(d, "1:02,9", "final time"), eq(e, "1:02,9", "stopped"), eq(el1, 62900, "elapsed"), eq(output.textContent, "0:00", "new text"), eq(w.elapsed(), 0, "elapsed after new"));
   });
 
+  check("cps and formatCps", () => {
+    const free = enter(IV.createSession("abcdef", "free"), "abxd"), strict = enter(IV.createSession("abcdef", "strict"), "axb");
+    return first(eq(TL.cps(free, 2000), 1.5, "wrong characters do not count"), eq(TL.cps(strict, 500), 4, "strict"), eq(TL.cps(free, 0), 0, "no time"), eq(TL.cps(IV.createSession("ab", "strict"), 1000), 0, "nothing typed"),
+      ...[[0, "0,0"], [3.44, "3,4"], [3.46, "3,5"], [12, "12,0"], [-1, "0,0"], [NaN, "0,0"], [Infinity, "0,0"]].map(([v, want]) => eq(TL.formatCps(v), want, String(v))));
+  });
+
+  await checkAsync("live CPS", async () => {
+    let clock = 0;
+    const output = el("span"), cpsOutput = el("span");
+    TL.initStopwatch({ output, cpsOutput, now: () => clock });
+    const send = (kind, session) => document.dispatchEvent(new CustomEvent("sk:typingchange", { detail: { kind, key: null, session } }));
+    const tick = () => new Promise((ok) => setTimeout(ok, 450)), start = IV.createSession("abcdefgh", "free");
+    send("new", start);
+    const a = cpsOutput.textContent;
+    let s = enter(start, "a"); send("char", s);
+    clock += 900; s = enter(s, "b"); send("char", s); const b = cpsOutput.textContent;
+    clock += 1100; s = enter(s, "cd"); send("char", s); const c = cpsOutput.textContent;
+    clock += 2000; await tick(); const d = cpsOutput.textContent;
+    s = enter(s, "x"); send("char", s); const e = cpsOutput.textContent;
+    s = enter(IV.applyBackspace(s), "efgh"); send("char", s); const f = cpsOutput.textContent;
+    clock += 5000; await tick(); const g = cpsOutput.textContent;
+    send("new", start);
+    return first(eq(a, "0,0", "start"), eq(b, "0,0", "first second"), eq(c, "2,0", "at once after a key"), eq(d, "1,0", "falls during a pause"), eq(e, "1,0", "wrong character does not count"), eq(f, "2,0", "final value"), eq(g, "2,0", "stays after the end"), eq(cpsOutput.textContent, "0,0", "new text"));
+  });
+
   check("translations", () => {
     const S = SK.registry.getLanguage("hr").strings;
     const need = ["error.layoutLoad", "error.layoutInvalid", "error.languageLoad", "error.languageInvalid", "error.storageWrite", "error.storageRead", "hint.focus", "hint.finish", "hint.done", "texts.nearest", "texts.loaded", "texts.skipped", "texts.reasonEmpty", "texts.reasonRead", "texts.reasonChars"].filter((k) => !(k in S));

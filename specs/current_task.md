@@ -1,22 +1,21 @@
-# Task v0.2.1 — Key sounds, stopwatch, character count
+# Task v0.2.2 — Live CPS, logo, wide settings bar
 
 - **Status:** `APPROVED`
 - **Branch:** `feat/v0.2-typing`
-- **Modules in scope:** `i18n-themes` (volume), `scoring-storage` (stopwatch), `input-validator` (event detail)
+- **Modules in scope:** `scoring-storage` (CPS), page layout
 - **Precedence:** `AGENTS.md` > this spec > `tasks/plan.json`
 
 Status values, set only by the project manager after the owner decides: `DRAFT` (nothing runs) → `APPROVED` (Checkpoint A passed, agents run) → `ACCEPTED` (Checkpoint B passed, branch is merged).
 
 ## 1. Scope
 
-v0.2 is finished on this branch but not merged. This task adds to it:
+v0.2.1 is finished on this branch but not merged. This task adds to it:
 
-1. A short, quiet sound for every typing key and a different warning sound for a wrong key; a volume control, 0 = off (§6, §7).
-2. A stopwatch (§8).
-3. The character count, typed and total, under the label "Znakovi" (§9).
-4. Fixes: the keyboard fits into low windows (§9), long texts scroll less often (§10), two texts with the same name (§8.3).
+1. CPS, correct characters per second, live while typing (§5).
+2. The logo in the page header and as the browser tab icon (§6).
+3. A settings bar that is almost as wide as the window and wraps cleanly on every screen size (§6).
 
-**Out of scope — do not implement, stub, or add dependencies for:** speed (WPM/CPS), points, records, sound files, other sounds, pausing the stopwatch by hand.
+**Out of scope — do not implement, stub, or add dependencies for:** WPM, points, records, charts, a moving average, a logo per theme, new settings, changes to any storage key.
 
 ## 2. Execution rules
 
@@ -28,135 +27,84 @@ v0.2 is finished on this branch but not merged. This task adds to it:
 ## 3. Architecture
 
 - The game runs by opening `src/index.html` through `file://`. Classic scripts with `<script defer>`; no ES modules, no `fetch()`, no service worker.
-- One global, `SK`. Each JS file is a strict-mode IIFE that adds exactly one property. New in this task: `SK.sound`. `app.js` adds none.
-
-```js
-(function (SK) {
-  "use strict";
-  // ...
-})(window.SK = window.SK || {});
-```
-
-- Modules never use each other and never look up elements by ID. They may use `SK.storage`, `SK.registry` and `SK.errors`. `app.js` passes elements in and connects everything through DOM events on `document`.
-- Only `core/sound.js` uses the Web Audio API. Only `scoring-storage` measures time. Colour literals only in `themes.css`. No `innerHTML`.
+- One global, `SK`. Modules never use each other and never look up elements by ID. `app.js` passes elements in and connects everything through DOM events on `document`.
+- Only `scoring-storage` measures time. Colour literals only in `themes.css` and in the logo file. No `innerHTML`.
 
 ## 4. Files
 
 ```text
-src/data/i18n/hr.js                      runner, copied from §11; workers do not edit it
-src/js/modules/input-validator.js        worker, edit: §5
-src/js/core/sound.js                     worker, new: §6
-src/js/modules/i18n-themes.js            worker, edit: §7
-src/js/modules/scoring-storage.js        worker, edit: §8
-src/index.html                           worker, edit: §9
-src/css/base.css                         worker, edit: §9
-src/js/core/text-view.js                 worker, edit: §10.1
-src/js/app.js                            worker, edit: §10.2
+src/img/logo.svg                         runner, copied from §8; workers do not edit it
+src/data/i18n/hr.js                      runner, copied from §8; workers do not edit it
+src/js/modules/scoring-storage.js        worker, edit: §5
+src/index.html                           worker, edit: §6
+src/css/base.css                         worker, edit: §6
+src/js/app.js                            worker, edit: §7
 ```
 
-In `index.html`, `sound.js` is loaded directly after `text-view.js`.
+## 5. `scoring-storage`: CPS
 
-## 5. `input-validator`: new field `kind`
-
-The `detail` of `sk:typingchange` gets one more field, `kind`. `session` and `key` stay as they are.
-
-| `kind` | When |
-|---|---|
-| `new` | after `init`, restart, mode change and `setText` |
-| `char` | a character was typed, right or wrong (`key` is not `null`) |
-| `backspace` | Backspace removed a character |
-| `end` | Enter finished a text that still has errors |
-
-## 6. `SK.sound` (`core/sound.js`)
+### 5.1 Functions of `SK.scoringStorage`
 
 ```js
-setVolume(percent)   // 0–100; anything that is not a number is ignored; start value 50
-play(name)           // "key" | "error"
+cps(session, ms)                            // -> number; new; pure
+formatCps(value)                            // -> string; new; pure
+initStopwatch({output, cpsOutput, now})     // cpsOutput is new and optional
 ```
 
-- `play` never throws. It does nothing at volume 0, for an unknown name, or without `window.AudioContext`.
-- Create one `new window.AudioContext()` at the first audible `play` and keep it. Browsers allow this only after a key press or click, so never create it earlier. If `state` is `suspended`, call `resume()` and catch a rejected promise.
-- A sound is one oscillator into one gain node into `destination`, with new nodes for every call. Fast typing plays overlapping sounds; do not wait for the previous one.
-- With `t = context.currentTime` and `v = volume / 100`, use exactly these values:
+- `cps`: number of positions `i < typed.length` with `typed[i] === chars[i]`, divided by the seconds `ms / 1000`. `0` if `ms` is not greater than 0. In `strict` every entry of `typed` is correct; in `free` wrong characters do not count until they are corrected.
+- `formatCps`: rounded to one decimal, always with one decimal and a comma: `0,0`, `3,4`, `12,0`. Negative or not a finite number → `0,0`.
 
-| | `key` | `error` |
-|---|---|---|
-| `oscillator.type` | `triangle` | `triangle` |
-| `frequency.setValueAtTime(…, t)` | 1400 | 220 |
-| `frequency.exponentialRampToValueAtTime(…)` | 700 at `t + 0.03` | 150 at `t + 0.18` |
-| `gain.setValueAtTime(…, t)` | 0.0001 | 0.0001 |
-| `gain.exponentialRampToValueAtTime(…)`, attack | `0.25 * v` at `t + 0.003` | `0.5 * v` at `t + 0.003` |
-| `gain.exponentialRampToValueAtTime(…)`, decay | 0.0001 at `t + 0.04` | 0.0001 at `t + 0.2` |
-| `start(t)`, `stop(…)` | `t + 0.05` | `t + 0.21` |
+### 5.2 Behaviour in `initStopwatch`
 
-## 7. `i18n-themes`: volume
+The stopwatch itself does not change. In addition, `cpsOutput.textContent` shows `formatCps(cps(session, elapsed))`, with the session of the last `sk:typingchange`:
 
-- `superkeyboard.v1.ui` gets one more field: `volume`, integer 0–100, default 50. Stored objects without it stay valid; `SK.storage.readState` already gives a missing field its default without an error.
-- New function `applyVolume(percent)`: rounds and clamps to 0–100, updates the UI state, does not persist, returns the applied integer. It makes no sound.
-- `getUiState()` and the `detail` of `sk:uichange` also contain `volume`.
-- `init`: `controls.volume` is an `<input type="range">` and may be missing. Set its `value` from the state. On its `change` event: `applyVolume`, persist, dispatch `sk:uichange`.
-
-## 8. `scoring-storage`: stopwatch
-
-Everything about texts stays as it is, except §8.3.
-
-### 8.1 New functions of `SK.scoringStorage`
-
-```js
-formatTime(ms, tenths = false)      // -> string; pure
-initStopwatch({output, now})        // -> {elapsed()}; now is optional, default () => performance.now()
-```
-
-- `formatTime`: `m:ss`, rounded down, e.g. `0:00`, `1:05`, `12:34`. With `tenths`: `0:42,3`, also rounded down. Negative or not a number → like 0.
-- `elapsed()`: milliseconds, also after the end.
-
-### 8.2 Behaviour
-
-`initStopwatch` shows `0:00` in `output.textContent` and listens to `sk:typingchange` on `document`:
-
-| `detail.kind` | Reaction |
+| When | `cpsOutput` |
 |---|---|
-| `new` | stop, set to 0, show `0:00` |
-| `char` | if the stopwatch is at 0 and not running: start. The first typed character starts it, right or wrong |
-| any | after the row above: if `session.done` is true, stop and show the final time with tenths |
+| at the start and on `kind` `new` | `0,0` |
+| while it runs | refreshed on every `sk:typingchange` and at every 200 ms refresh of the time; `0,0` as long as less than 1000 ms have passed, because the value jumps too much before that |
+| when `session.done` becomes true | the final value, also below 1000 ms; it stays until `new` |
 
-- While it runs, refresh `output` every 200 ms with `setInterval`, without tenths. Clear the interval when it stops.
-- Backspace and changes of settings do not stop it. It does not pause when the text field loses the focus.
-- Measure with the difference of two `now()` values, not by counting intervals.
+It is the average since the first key, so it falls while the player pauses.
 
-### 8.3 Fix in `pickText`
+## 6. Page: `index.html`, `base.css`
 
-If more than one text is in range but all of them are called `lastName` (same file name in different subfolders), choose among all of them instead of returning `null`.
+### 6.1 Logo
 
-## 9. Page: `index.html`, `base.css`
+- In `<head>`: `<link rel="icon" type="image/svg+xml" href="img/logo.svg">`.
+- `#sk-top`: left a new `div.sk-brand` with `<img id="sk-logo" src="img/logo.svg" alt="">` and the existing `#sk-header` next to it, vertically centred; right the mode buttons, as today. Logo height 36px, width automatic. `alt` is empty because the title stands next to it.
+- `#sk-top` is as wide as `#sk-settings`.
+
+### 6.2 Settings bar
+
+- `#sk-settings` fills at least 95% of the window width at every window size, without a maximum width and without a horizontal scrollbar.
+- Every direct child of `#sk-settings` is either a `div.sk-field` or `#sk-font-size-group`. A `sk-field` holds exactly one label and its control; for the folder it holds the hidden input and its label. Order, IDs, labels and attributes of all controls stay as they are.
+- `sk-field` never breaks inside; the bar wraps only between fields. Column gap `clamp(0.75rem, 1.5vw, 2rem)`, small row gap, content centred.
+- On wide screens the fields use one row if they fit, otherwise as few rows as possible.
+
+### 6.3 Typing bar
 
 | ID | Element | Content / behaviour |
 |---|---|---|
-| `sk-volume` | `input` | new, in `#sk-settings`, last control; `type="range"`, `min="0"`, `max="100"`, `step="10"`; visible label `settings.volume`; about 6rem wide |
-| `sk-time` | `span` | new, first in `#sk-typing-bar`; `role="timer"`; after a visible label `typing.time` (a `span`, not a `<label>`) |
+| `sk-cps` | `output` | new, directly after `#sk-progress`; e.g. `3,4`; after a visible label `typing.cps`; same size and weight as `#sk-time`, `#sk-progress`, `#sk-errors`, with a minimum width so that the row does not jump |
 
-- `#sk-time`, `#sk-progress` and `#sk-errors` are the most important values of `#sk-typing-bar`: about 1.25rem, weight 600, `font-variant-numeric: tabular-nums`, with a minimum width so that the row does not jump while numbers change.
-- `#sk-keyboard` also fits into low windows. New width: `min(100% - 2rem, calc(1100px * var(--sk-keyboard-scale, 0.75)), max(30rem, calc((100dvh - 425px) * 3)))`.
-- All other elements, IDs and rules stay as they are.
+All labels in `#sk-typing-bar` look the same. Today the label of the time is darker than the others.
 
-## 10. Core and wiring
+## 7. `app.js`
 
-### 10.1 Fix in `SK.textView.follow`
+Pass `cpsOutput: #sk-cps` to `SK.scoringStorage.initStopwatch`. Nothing else changes.
 
-The comparison with the middle half of `scroller` must use the position of the current cell relative to the visible area of `scroller`: `cellRect.top - scrollerRect.top`, without adding `scrollTop`. Today `scrollTop` is included, so the text moves at every new line. After the fix it moves only when the cell leaves the middle half. The new `scrollTop` is the old one plus the distance of the cell from the centre, limited to the scroll range.
+## 8. Data files
 
-### 10.2 `app.js`
+Written by the runner; workers do not edit them.
 
-1. After `SK.i18nThemes.init`: `SK.sound.setVolume(getUiState().volume)`. Pass `volume: #sk-volume` in its `controls`.
-2. Before `SK.inputValidator.init`: `SK.scoringStorage.initStopwatch({output: #sk-time})`; if it throws, report the error and continue.
-3. `sk:typingchange`: `kind` `char` → `play(key.correct ? "key" : "error")`; `kind` `backspace` or `end` → `play("key")`; `new` → no sound.
-4. `sk:uichange`: if `detail.volume` differs from the last volume, `setVolume(detail.volume)` and `play("key")` as a sample.
-
-`app.js` contains no sound, time, typing, text or storage logic.
-
-## 11. Language pack
-
-Written by the runner; workers do not edit it.
+```svg file=src/img/logo.svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <rect x="50" y="6" width="44" height="44" rx="10" fill="#4c97f0" opacity="0.4"/>
+  <rect x="30" y="18" width="52" height="52" rx="12" fill="#4c97f0" opacity="0.7"/>
+  <rect x="6" y="32" width="62" height="62" rx="14" fill="#0b63ce"/>
+  <path d="M50 50C46 44 26 43 26 54C26 65 50 60 50 72C50 83 29 83 24 75" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round"/>
+</svg>
+```
 
 ```js file=src/data/i18n/hr.js
 SK.registry.addLanguage(
@@ -192,6 +140,7 @@ SK.registry.addLanguage(
     "typing.free": "Slobodni",
     "typing.time": "Vrijeme",
     "typing.progress": "Znakovi",
+    "typing.cps": "CPS",
     "typing.errors": "Greške",
     "typing.restart": "Ispočetka",
     "hint.focus": "Klikni na tekst za nastavak tipkanja.",
@@ -218,16 +167,16 @@ SK.registry.addLanguage(
 );
 ```
 
-## 12. Planner output: `tasks/plan.json`
+## 9. Planner output: `tasks/plan.json`
 
 Replace the old plan completely.
 
 ```json
 {
   "schemaVersion": 1,
-  "taskId": "v0.2.1",
+  "taskId": "v0.2.2",
   "steps": [
-    {"id": 1, "module": "core", "title": "...", "files": ["src/js/core/sound.js"], "dependsOn": [], "specRefs": ["3", "6"], "notes": "..."}
+    {"id": 1, "module": "scoring-storage", "title": "...", "files": ["src/js/modules/scoring-storage.js"], "dependsOn": [], "specRefs": ["3", "5"], "notes": "..."}
   ]
 }
 ```
@@ -236,9 +185,9 @@ Replace the old plan completely.
 - Every worker file of §4 appears in exactly one step; no other file appears. At most 3 files per step.
 - `specRefs` holds top-level section numbers. The worker sees only those sections, so list every section it needs.
 - `notes` adds hints, never new contracts.
-- Suggested steps: `sound.js` → `input-validator.js`, `text-view.js` → `i18n-themes.js` → `scoring-storage.js` → `index.html`, `base.css` → `app.js`.
+- Suggested steps: `scoring-storage.js` → `index.html`, `base.css` → `app.js`.
 
-## 13. Acceptance criteria
+## 10. Acceptance criteria
 
 | ID | Checked by | Criterion |
 |---|---|---|
@@ -246,30 +195,26 @@ Replace the old plan completely.
 | A2 | runner | every ID in the manifest occurs exactly once in `index.html`; every translation key used there exists in the pack |
 | A3 | runner | no forbidden pattern in `src/` (see manifest) |
 | A4 | runner, headless browser on `file://` | `contract-check.html`: all earlier and all new unit checks pass |
-| A5 | runner, headless browser on `file://` | `app-test.js` inside the real `index.html`: all earlier checks, sounds, stopwatch |
+| A5 | runner, headless browser on `file://` | `app-test.js` inside the real `index.html`: all earlier checks, CPS, logo, settings bar |
 | A6 | runner, headless browser on `file://` | `index.html` boots with 62 keys and an empty status line |
-| A7 | validator | code review against §3 and §5–§10: no contract broken, nothing out of scope added |
-| A8 | owner | sound, volume, stopwatch and look at Checkpoint B |
+| A7 | validator | code review against §3 and §5–§7: no contract broken, nothing out of scope added |
+| A8 | owner | look and CPS at Checkpoint B |
 
-## 14. Stop conditions
+## 11. Stop conditions
 
 The runner stops, records the reason, and waits for the project manager when:
 
 - the same step or check fails twice;
-- a storage key would have to change in a way that §7 does not describe;
+- a storage key would have to change;
 - a contract here, or a test in `specs/acceptance/`, is contradictory or cannot be met as written. An agent signals this by ending its answer with a line `BLOCKED: <reason>`.
 
 After all checks the runner stops at Checkpoint B.
 
-## 15. Runner manifest
+## 12. Runner manifest
 
 ```json manifest
 {
  "workerFiles": [
-  "src/js/modules/input-validator.js",
-  "src/js/core/text-view.js",
-  "src/js/core/sound.js",
-  "src/js/modules/i18n-themes.js",
   "src/js/modules/scoring-storage.js",
   "src/index.html",
   "src/css/base.css",
@@ -280,21 +225,11 @@ After all checks the runner stops at Checkpoint B.
   "4",
   "5",
   "6",
-  "7",
-  "8",
-  "9",
-  "10"
+  "7"
  ],
  "extract": {
-  "skills/input-validator/CONTRACT-v0.2.1.md": [
+  "skills/scoring-storage/CONTRACT-v0.2.2.md": [
    "5"
-  ],
-  "skills/i18n-themes/CONTRACT-v0.2.1.md": [
-   "6",
-   "7"
-  ],
-  "skills/scoring-storage/CONTRACT-v0.2.1.md": [
-   "8"
   ]
  },
  "forbidden": [
@@ -375,6 +310,7 @@ After all checks the runner stops at Checkpoint B.
   "file": "src/index.html",
   "pack": "src/data/i18n/hr.js",
   "ids": [
+   "sk-logo",
    "sk-top",
    "sk-header",
    "sk-mode-nav",
@@ -400,6 +336,7 @@ After all checks the runner stops at Checkpoint B.
    "sk-typing-bar",
    "sk-time",
    "sk-progress",
+   "sk-cps",
    "sk-errors",
    "sk-restart",
    "sk-new-text",

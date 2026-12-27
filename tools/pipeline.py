@@ -156,7 +156,7 @@ class Spec:
         self.status, self.branch = status.group(1), branch.group(1)
         self.manifest = json.loads(manifest.group(1))
         self.sha = hashlib.sha256(self.text.encode()).hexdigest()[:12]
-        self.data_files = dict(re.findall(r"^```js file=(\S+)\n(.*?)^```", self.text, re.S | re.M))
+        self.data_files = dict(re.findall(r"^```[a-z]+ file=(\S+)\n(.*?)^```", self.text, re.S | re.M))
         parts = re.split(r"^(?=## \d+\. )", self.text, flags=re.M)
         self.sections = {re.match(r"## (\d+)\.", p).group(1): p.rstrip() + "\n" for p in parts[1:]}
 
@@ -385,7 +385,7 @@ def browse(page: str, *extra: str) -> str:
         raise Stop("no Edge or Chrome found for the browser check")
     with tempfile.TemporaryDirectory(dir=REPORTS, prefix="browser-", ignore_cleanup_errors=True) as profile:
         cmd = [browser, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions", f"--user-data-dir={profile}",
-               "--window-size=1440,1000", "--virtual-time-budget=5000", *extra, (ROOT / page).as_uri()]
+               "--window-size=1440,1000", "--virtual-time-budget=20000", *extra, (ROOT / page).as_uri()]
         if hasattr(os, "geteuid") and os.geteuid() == 0:
             cmd.insert(1, "--no-sandbox")
         try:
