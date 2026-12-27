@@ -11,6 +11,7 @@ body {
   margin: 0;
   padding: 0.5rem;
   min-height: 100vh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -21,6 +22,17 @@ body {
   font-family: system-ui, "Segoe UI", Roboto, Arial, sans-serif;
   font-size: 14px;
   line-height: 1.35;
+}
+
+/* ---- top row: title and mode buttons ---- */
+
+#sk-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  width: min(100% - 1rem, 1100px);
 }
 
 #sk-header {
@@ -45,6 +57,15 @@ body {
   font: inherit;
   cursor: pointer;
 }
+
+#sk-mode-nav button[aria-pressed="true"] {
+  background: var(--sk-accent);
+  border-color: var(--sk-accent);
+  color: var(--sk-next-fg);
+  font-weight: 600;
+}
+
+/* ---- settings ---- */
 
 #sk-settings {
   display: flex;
@@ -74,6 +95,16 @@ body {
   font: inherit;
 }
 
+#sk-settings input[type="number"] {
+  width: 5.5rem;
+  padding: 0.25rem 0.4rem;
+  border: 1px solid var(--sk-border);
+  border-radius: 5px;
+  background: var(--sk-bg);
+  color: var(--sk-fg);
+  font: inherit;
+}
+
 #sk-settings button {
   min-width: 2.4rem;
   padding: 0.25rem 0.5rem;
@@ -93,33 +124,179 @@ body {
   color: var(--sk-muted);
 }
 
+/* Font size group: label, buttons and output; never wraps inside. */
+#sk-font-size-group {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+}
+
+#sk-font-size-label {
+  color: var(--sk-muted);
+  font-size: 0.85rem;
+}
+
+/* Folder input: visually hidden but focusable; its label looks like a
+   button and shows the input focus outline. */
+#sk-text-folder {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  clip: rect(0 0 0 0);
+  overflow: hidden;
+}
+
+#sk-text-folder + label {
+  display: inline-block;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--sk-border);
+  border-radius: 5px;
+  background: var(--sk-panel-bg);
+  color: var(--sk-fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+#sk-text-folder:focus + label {
+  outline: 2px solid var(--sk-accent);
+  outline-offset: 2px;
+}
+
 button:disabled {
   opacity: 0.55;
   cursor: default;
 }
 
 button:focus,
-select:focus {
+select:focus,
+input:focus,
+#sk-text-panel:focus {
   outline: 2px solid var(--sk-accent);
   outline-offset: 2px;
 }
 
+/* ---- text panel ---- */
+
 #sk-text-panel {
+  flex: 1 1 0;
+  min-height: 12rem;
   width: 75vw;
+  display: flex;
+  flex-direction: column;
   margin: 0;
-  padding: 0.25rem 0;
-  text-align: center;
+  padding: 0.75rem 1rem;
+  overflow-y: auto;
+  background: var(--sk-panel-bg);
+  border: 1px solid var(--sk-border);
+  border-radius: 8px;
 }
 
 #sk-text-display {
-  margin: 0;
+  margin: auto 0;
   overflow-wrap: break-word;
+  white-space: pre-wrap;
+  line-height: 1.9;
   font-family: var(--sk-text-font);
   font-size: var(--sk-text-size);
 }
 
+/* Text cells (§7). Cells stay inline so lines break only between words;
+   marks never move the text. */
+.sk-cell {
+  position: relative;
+  display: inline;
+}
+
+.sk-cell--correct {
+  color: var(--sk-muted);
+}
+
+.sk-cell--current {
+  box-shadow: inset 0 -0.18em 0 0 var(--sk-accent);
+}
+
+.sk-cell--wrong,
+.sk-cell--rejected {
+  background: var(--sk-wrong-bg);
+  color: var(--sk-wrong-fg);
+}
+
+.sk-cell[data-typed]::before {
+  content: attr(data-typed);
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  transform: translateX(-50%);
+  font-size: 0.6em;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--sk-error);
+}
+
+/* ---- typing bar ---- */
+
+#sk-typing-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem 0.9rem;
+  width: min(100% - 1rem, 1100px);
+  padding: 0.5rem 0.75rem;
+  background: var(--sk-panel-bg);
+  border: 1px solid var(--sk-border);
+  border-radius: 8px;
+}
+
+#sk-typing-bar label {
+  color: var(--sk-muted);
+  font-size: 0.85rem;
+}
+
+#sk-typing-bar output {
+  min-width: 3.2rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+#sk-typing-bar button {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--sk-border);
+  border-radius: 5px;
+  background: var(--sk-panel-bg);
+  color: var(--sk-fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* Bar keeps its height when hint and text info are empty. */
+#sk-typing-bar #sk-text-info,
+#sk-typing-bar #sk-hint {
+  min-height: 1.35em;
+}
+
+/* ---- load info ---- */
+
+#sk-load-info {
+  width: min(100% - 1rem, 1100px);
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--sk-muted);
+}
+
+#sk-load-info:empty {
+  display: none;
+}
+
+/* ---- keyboard and status ---- */
+
 #sk-keyboard {
-  width: min(100% - 2rem, 1100px);
+  width: min(100% - 2rem, calc(1100px * var(--sk-keyboard-scale, 0.75)));
   margin: 0;
 }
 
@@ -142,6 +319,6 @@ select:focus {
 
 @media (max-width: 767px) {
   #sk-text-panel {
-    width: 94%;
+    width: 94vw;
   }
 }

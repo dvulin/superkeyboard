@@ -9,13 +9,15 @@
   <link rel="stylesheet" href="css/keyboard.css">
 </head>
 <body>
-  <header id="sk-header" data-i18n="app.title"></header>
+  <div id="sk-top">
+    <header id="sk-header" data-i18n="app.title"></header>
 
-  <nav id="sk-mode-nav" data-i18n-attr="aria-label:modes.region">
-    <button type="button" id="sk-mode-learning" data-i18n="mode.learning" disabled></button>
-    <button type="button" id="sk-mode-text" data-i18n="mode.text" disabled></button>
-    <button type="button" id="sk-mode-computer" data-i18n="mode.computer" disabled></button>
-  </nav>
+    <nav id="sk-mode-nav" data-i18n-attr="aria-label:modes.region">
+      <button type="button" id="sk-mode-learning" data-i18n="mode.learning" disabled></button>
+      <button type="button" id="sk-mode-text" data-i18n="mode.text" aria-pressed="true"></button>
+      <button type="button" id="sk-mode-computer" data-i18n="mode.computer" disabled></button>
+    </nav>
+  </div>
 
   <section id="sk-settings" data-i18n-attr="aria-label:settings.region">
     <label for="sk-select-language" data-i18n="settings.language"></label>
@@ -23,6 +25,21 @@
 
     <label for="sk-select-keyboard" data-i18n="settings.keyboard"></label>
     <select id="sk-select-keyboard"></select>
+
+    <label for="sk-keyboard-size" data-i18n="settings.keyboardSize"></label>
+    <select id="sk-keyboard-size"></select>
+
+    <label for="sk-select-typing-mode" data-i18n="typing.mode"></label>
+    <select id="sk-select-typing-mode">
+      <option value="strict" data-i18n="typing.strict"></option>
+      <option value="free" data-i18n="typing.free"></option>
+    </select>
+
+    <label for="sk-text-length" data-i18n="texts.length"></label>
+    <input type="number" id="sk-text-length" min="20" max="2000" step="10">
+
+    <input type="file" id="sk-text-folder" webkitdirectory multiple>
+    <label for="sk-text-folder" data-i18n="texts.folder"></label>
 
     <label for="sk-select-theme" data-i18n="settings.theme"></label>
     <select id="sk-select-theme">
@@ -37,15 +54,30 @@
       <option value="mono" data-i18n="font.mono" selected></option>
     </select>
 
-    <label data-i18n="settings.fontSize"></label>
-    <button type="button" id="sk-font-decrease" data-i18n-attr="aria-label:settings.fontDecrease">A−</button>
-    <button type="button" id="sk-font-increase" data-i18n-attr="aria-label:settings.fontIncrease">A+</button>
-    <output id="sk-font-size"></output>
+    <div id="sk-font-size-group" role="group" aria-labelledby="sk-font-size-label">
+      <span id="sk-font-size-label" data-i18n="settings.fontSize"></span>
+      <button type="button" id="sk-font-decrease" data-i18n-attr="aria-label:settings.fontDecrease">A−</button>
+      <button type="button" id="sk-font-increase" data-i18n-attr="aria-label:settings.fontIncrease">A+</button>
+      <output id="sk-font-size"></output>
+    </div>
   </section>
 
-  <section id="sk-text-panel" data-i18n-attr="aria-label:text.region">
-    <p id="sk-text-display" data-i18n="text.sample"></p>
+  <section id="sk-text-panel" tabindex="0" data-i18n-attr="aria-label:text.region">
+    <p id="sk-text-display"></p>
   </section>
+
+  <div id="sk-typing-bar">
+    <label for="sk-progress" data-i18n="typing.progress"></label>
+    <output id="sk-progress"></output>
+    <label for="sk-errors" data-i18n="typing.errors"></label>
+    <output id="sk-errors"></output>
+    <button type="button" id="sk-restart" data-i18n="typing.restart"></button>
+    <button type="button" id="sk-new-text" data-i18n="texts.new"></button>
+    <span id="sk-text-info"></span>
+    <span id="sk-hint" role="status"></span>
+  </div>
+
+  <p id="sk-load-info" role="status"></p>
 
   <div id="sk-keyboard" role="img" data-i18n-attr="aria-label:keyboard.region"></div>
 
@@ -56,10 +88,15 @@
   <script defer src="js/core/registry.js"></script>
   <script defer src="js/core/errors.js"></script>
   <script defer src="js/core/storage.js"></script>
+  <script defer src="js/core/text-view.js"></script>
   <script defer src="data/keyboards/hr-qwertz-iso.js"></script>
   <script defer src="data/i18n/hr.js"></script>
+  <script defer src="data/texts/hr.js"></script>
   <script defer src="js/modules/keyboard-mapper.js"></script>
   <script defer src="js/modules/i18n-themes.js"></script>
+  <script defer src="js/modules/input-validator.js"></script>
+  <script defer src="js/modules/lookahead-engine.js"></script>
+  <script defer src="js/modules/scoring-storage.js"></script>
   <script defer src="js/app.js"></script>
 </body>
 </html>

@@ -5,6 +5,10 @@
   /* Initial values; JS updates both on :root (font stack and size in px). */
   --sk-text-font: Consolas, "Cascadia Mono", "DejaVu Sans Mono", monospace;
   --sk-text-size: 28px;
+  /* Lookahead mix percentages (§7), same for both themes. */
+  --sk-next-1: 100%;
+  --sk-next-2: 50%;
+  --sk-next-3: 25%;
 }
 
 :root[data-theme="light"] {
@@ -19,6 +23,10 @@
   --sk-key-fg: #1b1f24;
   --sk-key-border: #7d8894;
   --sk-error: #b3261e;
+  --sk-next: #0b63ce;
+  --sk-next-fg: #ffffff;
+  --sk-wrong-bg: #f8d0cc;
+  --sk-wrong-fg: #8c1d18;
 }
 
 :root[data-theme="dark"] {
@@ -33,4 +41,8 @@
   --sk-key-fg: #e8eaed;
   --sk-key-border: #77818c;
   --sk-error: #ff8a80;
+  --sk-next: #5fa6f5;
+  --sk-next-fg: #14171a;
+  --sk-wrong-bg: #5c1f1b;
+  --sk-wrong-fg: #ffdad6;
 }
