@@ -13,7 +13,10 @@
     mono: 'Consolas, "Cascadia Mono", "DejaVu Sans Mono", monospace'
   };
 
-  var state = { lang: "hr", themeId: "light", fontId: "mono", fontSizePx: 28 };
+  var VOLUME_MIN = 0;
+  var VOLUME_MAX = 100;
+
+  var state = { lang: "hr", themeId: "light", fontId: "mono", fontSizePx: 28, volume: 50 };
   var activePack = null;
   var rootRef = null;
   var controlsRef = {
@@ -22,7 +25,8 @@
     font: null,
     fontDecrease: null,
     fontIncrease: null,
-    fontSize: null
+    fontSize: null,
+    volume: null
   };
 
   /* ---- helpers ---- */
@@ -45,6 +49,10 @@
 
   function isFontSize(v) {
     return typeof v === "number" && Math.floor(v) === v && v >= FONT_MIN && v <= FONT_MAX && (v - FONT_MIN) % FONT_STEP === 0;
+  }
+
+  function isVolume(v) {
+    return typeof v === "number" && Math.floor(v) === v && v >= VOLUME_MIN && v <= VOLUME_MAX;
   }
 
   /** @returns {string|null} null when the pack is valid, else a short technical cause */
@@ -172,13 +180,28 @@
     return v;
   }
 
-  /** @returns {Object} copy of {lang, themeId, fontId, fontSizePx} */
+  /**
+   * Rounds and clamps to 0-100. Updates the UI state, does not persist,
+   * makes no sound.
+   * @returns {number} the applied integer volume
+   */
+  function applyVolume(percent) {
+    var v = (typeof percent === "number" && isFinite(percent)) ? percent : state.volume;
+    v = Math.round(v);
+    if (v < VOLUME_MIN) { v = VOLUME_MIN; }
+    if (v > VOLUME_MAX) { v = VOLUME_MAX; }
+    state.volume = v;
+    return v;
+  }
+
+  /** @returns {Object} copy of {lang, themeId, fontId, fontSizePx, volume} */
   function getUiState() {
     return {
       lang: state.lang,
       themeId: state.themeId,
       fontId: state.fontId,
-      fontSizePx: state.fontSizePx
+      fontSizePx: state.fontSizePx,
+      volume: state.volume
     };
   }
 
@@ -284,7 +307,7 @@
     }
     applyTheme(select.value);
     persistState();
-    dispatch("sk:uichange", { themeId: state.themeId, fontId: state.fontId, fontSizePx: state.fontSizePx });
+    dispatch("sk:uichange", { themeId: state.themeId, fontId: state.fontId, fontSizePx: state.fontSizePx, volume: state.volume });
   }
 
   function onFontChange() {
@@ -294,7 +317,7 @@
     }
     applyFont(select.value);
     persistState();
-    dispatch("sk:uichange", { themeId: state.themeId, fontId: state.fontId, fontSizePx: state.fontSizePx });
+    dispatch("sk:uichange", { themeId: state.themeId, fontId: state.fontId, fontSizePx: state.fontSizePx, volume: state.volume });
   }
 
   function onFontStep(delta) {
@@ -302,7 +325,18 @@
     updateFontSizeOutput();
     updateFontButtons();
     persistState();
-    dispatch("sk:uichange", { themeId: state.themeId, fontId: state.fontId, fontSizePx: state.fontSizePx });
+    dispatch("sk:uichange", { themeId: state.themeId, fontId: state.fontId, fontSizePx: state.fontSizePx, volume: state.volume });
+  }
+
+  function onVolumeChange() {
+    var input = controlsRef.volume;
+    if (input === null) {
+      return;
+    }
+    var v = applyVolume(Number(input.value));
+    input.value = String(v);
+    persistState();
+    dispatch("sk:uichange", { themeId: state.themeId, fontId: state.fontId, fontSizePx: state.fontSizePx, volume: state.volume });
   }
 
   /* ---- init ---- */
@@ -323,12 +357,14 @@
     controlsRef.fontDecrease = has(controls, "fontDecrease") ? controls.fontDecrease : null;
     controlsRef.fontIncrease = has(controls, "fontIncrease") ? controls.fontIncrease : null;
     controlsRef.fontSize = has(controls, "fontSize") ? controls.fontSize : null;
+    controlsRef.volume = has(controls, "volume") ? controls.volume : null;
 
     state = SK.storage.readState(STORAGE_KEY, {
       lang: { default: "hr", isValid: isRegisteredLanguage },
       themeId: { default: "light", isValid: isTheme },
       fontId: { default: "mono", isValid: isFont },
-      fontSizePx: { default: 28, isValid: isFontSize }
+      fontSizePx: { default: 28, isValid: isFontSize },
+      volume: { default: 50, isValid: isVolume }
     });
 
     // Theme, font and size first, so they work even if the language pack fails.
@@ -353,6 +389,10 @@
     updateFontSizeOutput();
     updateFontButtons();
 
+    if (controlsRef.volume !== null) {
+      controlsRef.volume.value = String(state.volume);
+    }
+
     if (controlsRef.language !== null) {
       controlsRef.language.addEventListener("change", onLanguageChange);
     }
@@ -368,6 +408,9 @@
     if (controlsRef.fontIncrease !== null) {
       controlsRef.fontIncrease.addEventListener("click", function () { onFontStep(FONT_STEP); });
     }
+    if (controlsRef.volume !== null) {
+      controlsRef.volume.addEventListener("change", onVolumeChange);
+    }
   }
 
   SK.i18nThemes = {
@@ -378,6 +421,7 @@
     applyTheme: applyTheme,
     applyFont: applyFont,
     applyFontSize: applyFontSize,
+    applyVolume: applyVolume,
     getUiState: getUiState,
     init: init
   };
