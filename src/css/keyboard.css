@@ -1,0 +1,56 @@
+/* superkeyboard keyboard styles (SVG key rendering).
+   Only the classes of the CSS contract are styled.
+   All colours come from the custom properties set in themes.css. */
+
+.sk-keyboard__svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.sk-key__cap {
+  fill: var(--sk-key-bg);
+  stroke: var(--sk-key-border);
+  stroke-width: 1;
+}
+
+.sk-key--modifier .sk-key__cap,
+.sk-key--control .sk-key__cap {
+  fill: var(--sk-key-bg-special);
+}
+
+.sk-key__homing {
+  fill: var(--sk-accent);
+}
+
+.sk-key__label {
+  fill: var(--sk-key-fg);
+}
+
+/* Legend positions (§9.3): main centred, shift upper left,
+   base lower left, altgr lower right. */
+.sk-key__label--main {
+  font-size: 16px;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+/* Word legends (from label) are smaller; rule comes after --main. */
+.sk-key__label--word {
+  font-size: 11px;
+}
+
+.sk-key__label--shift {
+  font-size: 11px;
+  text-anchor: start;
+}
+
+.sk-key__label--base {
+  font-size: 15px;
+  text-anchor: start;
+}
+
+.sk-key__label--altgr {
+  font-size: 11px;
+  text-anchor: end;
+}
