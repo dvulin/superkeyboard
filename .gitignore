@@ -12,7 +12,9 @@ secrets/
 backups/
 .uv/
 .tools/
+.docs/
 work/
+AGENTS.md
 
 # Python environments; tools/gis/pyproject.toml + uv.lock ARE committed
 .venv/
