@@ -1,9 +1,11 @@
 # Task v0.1 — Project skeleton, HR QWERTZ layout, UI shell
 
-- **Status:** `DRAFT` — awaiting Checkpoint A. Agents must not start unless this line reads `APPROVED`.
-- **Branch:** `feat/v0.1-skeleton` (create from `main`; no merge, no push)
+- **Status:** `APPROVED`
+- **Branch:** `feat/v0.1-skeleton`
 - **Modules in scope:** `keyboard-mapper`, `i18n-themes`
 - **Precedence:** `AGENTS.md` > this spec > `tasks/plan.json`
+
+Status values, set only by the project manager after the owner decides: `DRAFT` (nothing runs) → `APPROVED` (Checkpoint A passed, agents run) → `ACCEPTED` (Checkpoint B passed, branch is merged).
 
 ## 1. Scope
 
@@ -18,15 +20,14 @@
 
 - Scoring, WPM/CPS, records; sound and volume; keyboard mapping from an image.
 - `input-validator` (no `keydown`/`keyup` listeners anywhere), `lookahead-engine`, `scoring-storage`.
-- EN/DE/ES language packs, layout editor, custom colour pickers, text length and scroll speed, hand overlay, service worker.
+- EN/DE/ES language packs, layout editor, custom colour pickers, text length and scroll speed, hand overlay.
 
 ## 2. Execution rules
 
-- Roles: `planner` → `worker` → `validator`. Model names, providers and endpoints are resolved **only** from `opencode.json` (global OpenCode config, or a repo-root override if one exists). Never copy them into any repo file. No fallback to cloud models.
-- Preconditions: status is `APPROVED` and `git status --short` prints nothing. Otherwise stop and report.
-- One commit per plan step. Stage explicit paths only; never `git add -A` or `git add .`.
-- After each step append `[x] step <n> <sha> <one line>` to `reports/v0.1-handoff.md`.
-- All text files: UTF-8 without BOM, LF. Write files with the Edit/Write tool only, never through PowerShell output.
+- Roles: `planner` → `worker` → `validator`, defined in the repo-root `opencode.json`. Providers and endpoints come from the global OpenCode config. Never copy model names or endpoints into any other file. No fallback to cloud models.
+- `tools/pipeline.py` (the runner) starts the agents, runs all checks, and does all git work, commits and `reports/` entries. Agents never run git and never write to `reports/`, except the validator's summary.
+- A worker edits only the files listed in its step.
+- Text files: UTF-8 without BOM, LF.
 - Runtime code: vanilla HTML/CSS/JS. No npm, no build step, no framework, no CDN, no web fonts, no external request.
 - No absolute or user-specific paths in any file.
 
@@ -34,47 +35,62 @@
 
 | ID | Decision | Reason |
 |---|---|---|
-| AD-1 | Native ES modules plus `fetch()` for JSON, served over `http://127.0.0.1:8137/`. Opening `index.html` through `file://` is not supported. | Browsers block module scripts and `fetch()` on `file://`. Localhost needs no internet and is a secure context, so a later version can add a service worker for installable offline use. |
-| AD-2 | All URLs inside `src/` are relative (`new URL(..., import.meta.url)` in JS). | Works from any sub-path, e.g. static hosting. |
-| AD-3 | Shared persistence helper `core/storage.js`; each module owns its own `localStorage` key. | `scoring-storage` does not exist yet and will reuse the helper later. |
-| AD-4 | Modules never import each other and never look up elements by ID. `app.js` passes elements in; modules communicate through DOM events on `document`. | Modules stay replaceable. |
-| AD-5 | Dev server is `tools/serve.py`, run with `uv run --script tools/serve.py`. It has no dependencies and creates no `.venv` in the repo. | `tools/gis`, named in `AGENTS.md`, does not exist in this repo. Do not create it. |
+| AD-1 | The game runs by opening `src/index.html` through `file://`, from the first version on. JS files are classic scripts loaded with `<script defer>`. No ES modules, no `fetch()`, no service worker. | Release rule in `AGENTS.md`. What the owner approves is the final code; no conversion at the end. |
+| AD-2 | One global, `SK`. Each JS file is a strict-mode IIFE (wrapper below) that adds exactly one property: `registry`, `errors`, `storage`, `keyboardMapper` or `i18nThemes`. `app.js` adds none. | Module boundaries without a module loader. |
+| AD-3 | Data files are JS files that hold one strict-JSON object wrapped in a registration call (§5.3, §10.4). | `file://` cannot load `.json`; the object stays valid JSON for import, export and checking. |
+| AD-4 | Each module owns its own `localStorage` key through `SK.storage`. | `scoring-storage` does not exist yet and will reuse the helper. |
+| AD-5 | `keyboard-mapper` and `i18n-themes` never use each other and never look up elements by ID. `app.js` passes elements in; modules communicate through DOM events on `document`. | Modules stay replaceable. |
+
+Wrapper for every JS file except the data files:
+
+```js
+(function (SK) {
+  "use strict";
+  // ...
+})(window.SK = window.SK || {});
+```
 
 ## 4. Folder structure
 
 ```text
-specs/current_task.md
-tasks/plan.json                      planner output (§13)
-reports/.gitkeep                     everything else in reports/ is ignored
-skills/keyboard-mapper/SKILL.md      copy of §5.1, §5.2, §9
-skills/i18n-themes/SKILL.md          copy of §10
-tools/serve.py
-src/index.html
-src/css/base.css                     page layout, controls
-src/css/themes.css                   CSS custom properties per theme
-src/css/keyboard.css                 SVG key styles
-src/js/app.js                        boot and wiring only
-src/js/core/errors.js
-src/js/core/storage.js
-src/js/modules/keyboard-mapper.js
-src/js/modules/i18n-themes.js
-src/data/keyboards/index.json
-src/data/keyboards/hr-qwertz-iso.json
-src/data/i18n/index.json
-src/data/i18n/hr.json
-src/dev/contract-check.html
-src/dev/contract-check.js
+specs/current_task.md                    this file
+specs/acceptance/contract-check.html     acceptance test, read-only for agents
+specs/acceptance/contract-check.js       acceptance test, read-only for agents
+tasks/plan.json                          planner
+reports/                                 runner and validator output, not in git
+skills/keyboard-mapper/CONTRACT.md       runner, extracted from this spec
+skills/i18n-themes/CONTRACT.md           runner, extracted from this spec
+tools/                                   runner and agent prompts, read-only for agents
+src/data/keyboards/hr-qwertz-iso.js      runner, copied from §5.3
+src/data/i18n/hr.js                      runner, copied from §10.4
+src/index.html                           worker
+src/css/themes.css                       worker: custom properties per theme
+src/css/base.css                         worker: page layout, controls
+src/css/keyboard.css                     worker: SVG key styles
+src/js/core/registry.js                  worker
+src/js/core/errors.js                    worker
+src/js/core/storage.js                   worker
+src/js/modules/keyboard-mapper.js        worker
+src/js/modules/i18n-themes.js            worker
+src/js/app.js                            worker: boot and wiring only
 ```
 
-- `skills/` holds one contract file per game module, so a worker loads only the contract it needs. The contracts outlive this spec, which the next task overwrites.
-- Append to `.gitignore`: `reports/*` and `!reports/.gitkeep`. Change nothing else in that file.
+`src/` alone is the shippable game.
 
-**`tools/serve.py`** — Python standard library only, with a PEP 723 header (`requires-python = ">=3.11"`, `dependencies = []`).
+Script order in `index.html`: `registry.js`, `errors.js`, `storage.js`, data files, `keyboard-mapper.js`, `i18n-themes.js`, `app.js`.
 
-- Serves `src/`, resolved relative to the script file. Binds to `127.0.0.1` only. Default port 8137, override with `--port`.
-- Sets `Content-Type` explicitly for `.html`, `.css`, `.js`, `.json`, `.svg` (with `charset=utf-8`). Do not rely on `mimetypes`: on Windows it reads the registry and can return a type that blocks ES modules.
-- Sends `Cache-Control: no-store`.
-- If the port is taken: print the reason and exit with code 1. Never switch ports automatically, because `localStorage` is bound to the origin, port included.
+`SK.registry` (`core/registry.js`):
+
+```js
+addKeyboard(layout)   // called by data files; never throws; no validation here
+addLanguage(pack)     // called by data files; never throws; no validation here
+keyboards()           // -> array of layouts in registration order
+languages()           // -> array of packs in registration order
+getKeyboard(id)       // -> layout | null
+getLanguage(lang)     // -> pack | null
+```
+
+Adding a keyboard or a language later takes one data file and one `<script>` tag, with no change to a module.
 
 ## 5. Keyboard layout schema v1
 
@@ -85,7 +101,7 @@ Layout object:
 | Field | Type | Rule |
 |---|---|---|
 | `schemaVersion` | integer | exactly `1` |
-| `id` | string | `^[a-z0-9-]+$`, equals the file name without `.json` |
+| `id` | string | `^[a-z0-9-]+$`, equals the data file name without extension |
 | `name` | string | shown in the keyboard menu |
 | `lang` | string | `^[a-z]{2}$` |
 | `standard` | string | `ISO`, `ANSI` or `other` |
@@ -122,11 +138,12 @@ Key object:
 | V8 | level names are only `base`, `shift`, `altgr`; every value is exactly one code point and equal to its NFC form |
 | V9 | every entry in `dead` names a level that the key has |
 
-### 5.3 Canonical data: `src/data/keyboards/hr-qwertz-iso.json`
+### 5.3 Canonical data
 
-Copy verbatim. Source: Windows layout KBDCR (Croatian/Slovenian). Code points that must not be confused: `đ` U+0111 and `Đ` U+0110 (not `ð` U+00F0 / `Ð` U+00D0).
+Written by the runner; workers do not edit it. Source: Windows layout KBDCR (Croatian/Slovenian). Code points that must not be confused: `đ` U+0111 and `Đ` U+0110 (not `ð` U+00F0 / `Ð` U+00D0).
 
-```json
+```js file=src/data/keyboards/hr-qwertz-iso.js
+SK.registry.addKeyboard(
 {
   "schemaVersion": 1,
   "id": "hr-qwertz-iso",
@@ -199,27 +216,12 @@ Copy verbatim. Source: Windows layout KBDCR (Croatian/Slovenian). Code points th
     {"code": "ControlRight", "x": 13.75, "y": 4, "w": 1.25, "h": 1, "role": "modifier", "finger": "R5", "label": "Ctrl"}
   ]
 }
+);
 ```
-
-Expected facts, used by the contract check:
 
 - 62 keys: 49 `char`, 8 `modifier`, 5 `control`. Total key area 75 square units, no gaps.
 - Character index (§9.2) has 114 entries.
 - `<` and `>` exist twice. The index must return `IntlBackslash`, not `Comma`/`Period` with AltGr.
-
-### 5.4 Registry: `src/data/keyboards/index.json`
-
-```json
-{
-  "schemaVersion": 1,
-  "default": "hr-qwertz-iso",
-  "layouts": [
-    {"id": "hr-qwertz-iso", "file": "hr-qwertz-iso.json", "name": "Hrvatska QWERTZ (ISO)", "lang": "hr"}
-  ]
-}
-```
-
-Adding a keyboard later must require only a new JSON file and a registry entry, with no JS change.
 
 ## 6. UI shell — DOM contract
 
@@ -231,8 +233,8 @@ Order in the document is the order of the table. IDs are used by `app.js` and CS
 | `sk-mode-nav` | `nav` | `aria-label` from `modes.region`; holds the three mode buttons |
 | `sk-mode-learning`, `sk-mode-text`, `sk-mode-computer` | `button` | labels `mode.learning`, `mode.text`, `mode.computer`; all `disabled` in v0.1 |
 | `sk-settings` | `section` | `aria-label` from `settings.region`; every `select` and the font size group has a visible label: `settings.language`, `settings.keyboard`, `settings.theme`, `settings.font`, `settings.fontSize` |
-| `sk-select-language` | `select` | filled from the i18n registry |
-| `sk-select-keyboard` | `select` | filled from the keyboard registry |
+| `sk-select-language` | `select` | filled from the registered language packs |
+| `sk-select-keyboard` | `select` | filled from the registered layouts |
 | `sk-select-theme` | `select` | `light`, `dark`; option text `theme.<id>` |
 | `sk-select-font` | `select` | `sans`, `serif`, `mono`; option text `font.<id>` |
 | `sk-font-decrease`, `sk-font-increase` | `button` | text `A−` / `A+`, `aria-label` from `settings.fontDecrease` / `settings.fontIncrease`; `disabled` at the limit |
@@ -240,7 +242,7 @@ Order in the document is the order of the table. IDs are used by `app.js` and CS
 | `sk-text-panel` | `section` | top, centred, 75% of viewport width (94% below 768 px); `aria-label` from `text.region` |
 | `sk-text-display` | `p` | `data-i18n="text.sample"`; the only element affected by font and font size |
 | `sk-keyboard` | `div` | `role="img"`, `aria-label` from `keyboard.region`; host of the generated SVG; centred, width `min(100% - 2rem, 1100px)` |
-| `sk-status` | `div` | `role="status"`; empty when there is no error |
+| `sk-status` | `div` | `role="status"`; empty when there is no error, otherwise one `<p>` per error |
 
 - `<html lang="hr" data-theme="light">` in the file; JS updates both attributes. `<html data-sk-ready="true">` is set when boot finishes.
 - Visible text comes from language packs only. Exceptions: `<title>`, `<noscript>`, `A−`, `A+`, and error codes.
@@ -256,7 +258,9 @@ Order in the document is the order of the table. IDs are used by `app.js` and CS
 | `sk-keyboard__svg` | `svg` | generated root |
 | `sk-key` | `g` | one key; carries `data-code` and `data-finger` |
 | `sk-key--char`, `sk-key--modifier`, `sk-key--control` | `g` | from `role` |
-| `sk-key--homing` | `g` | from `homing`; short bar at the bottom of the key |
+| `sk-key--homing` | `g` | from `homing` |
+| `sk-key__homing` | `rect` | short bar at the bottom of a homing key |
+| `sk-key__label--word` | `text` | added to `--main` when the text comes from `label`; smaller font |
 | `sk-key__cap` | `rect` / `path` | key body |
 | `sk-key__label` | `text` | any legend |
 | `sk-key__label--main`, `--base`, `--shift`, `--altgr` | `text` | legend position (§9.3) |
@@ -292,33 +296,33 @@ Reserved, do not create: `superkeyboard.v1.layouts`, `superkeyboard.v1.texts`, `
 
 - Key missing: use defaults, write nothing, no error.
 - JSON unreadable or wrong `schemaVersion`: use all defaults, report `SK-LS-002`.
-- One field missing or invalid (including an ID that is not in the registry): use the default for that field only, report `SK-LS-002` naming the field.
+- One field missing or invalid (including an ID that is not registered): use the default for that field only, report one `SK-LS-002` whose `detail` names every such field.
 - Write the whole object only after a user change. Never overwrite an invalid stored value on load.
 - `localStorage` throws: keep state in memory, report `SK-LS-001` once per page load.
 
-`core/storage.js` — neither function throws:
+`SK.storage` (`core/storage.js`) — neither function throws:
 
 ```js
 /** @param {Object<string,{default:*, isValid:(v:*)=>boolean}>} fields */
-export function readState(key, fields)   // -> object with every field set
-export function writeState(key, state)   // adds schemaVersion: 1; -> boolean
+readState(key, fields)   // -> object with every field set; reports SK-LS-001 / SK-LS-002 itself
+writeState(key, state)   // adds schemaVersion: 1; -> boolean; reports SK-LS-001 itself
 ```
 
 ## 9. Module contract: `keyboard-mapper`
 
-### 9.1 Exports
+### 9.1 `SK.keyboardMapper`
 
 ```js
-export async function loadRegistry()            // -> registry object (§5.4)
-export async function loadLayout(layoutId)      // -> validated, frozen Layout; rejects with SkError
-export function validateLayout(raw)             // -> {ok: boolean, errors: string[]}; pure; never throws
-export function buildCharIndex(layout)          // -> Map<string, CharTarget>; pure
-export function findChar(index, char)           // -> CharTarget | null; NFC-normalises char
-export function renderKeyboard(layout, host)    // -> SVGSVGElement; replaces host content
-export function getKeyElement(host, code)       // -> SVGGElement | null
-export async function init({host, select})      // -> {layout, charIndex}
+loadLayout(layoutId)            // -> validated, deeply frozen Layout; throws SkError
+validateLayout(raw)             // -> {ok: boolean, errors: string[]}; pure; never throws, whatever raw is
+buildCharIndex(layout)          // -> Map<string, CharTarget>; pure
+findChar(index, char)           // -> CharTarget | null; NFC-normalises char
+renderKeyboard(layout, host)    // -> SVGSVGElement; replaces host content
+getKeyElement(host, code)       // -> SVGGElement | null
+init({host, select})            // -> {layout, charIndex}
 ```
 
+- All functions are synchronous.
 - `CharTarget`: `{code: string, level: "base"|"shift"|"altgr", modifiers: [] | ["Shift"] | ["AltGr"]}`.
 - Each string in `errors` starts with the rule ID and names the key, e.g. `V3: duplicate code KeyQ`. Report all violations, not just the first.
 
@@ -346,23 +350,27 @@ export async function init({host, select})      // -> {layout, charIndex}
 
 ### 9.4 Behaviour and event
 
-- `init`: load registry, read `superkeyboard.v1.keyboard`, fill `select`, load and render the layout.
-- On `select` change: load, render, persist, then dispatch `sk:layoutchange` on `document` with `detail: {layoutId}`. If loading fails, keep the previous keyboard, restore the previous `select` value, report the error.
+- `init`: read `superkeyboard.v1.keyboard`, fill `select` with one option per registered layout (`value` = `id`, text = `name`), load and render the layout.
+- On `change` of `select`: load, render, persist, then dispatch `sk:layoutchange` on `document` with `detail: {layoutId}`. If loading fails, keep the previous keyboard, restore the previous `select` value, report the error.
 
 ## 10. Module contract: `i18n-themes`
 
-### 10.1 Exports
+### 10.1 `SK.i18nThemes`
 
 ```js
-export async function loadLanguage(lang)        // loads the pack and makes it active; rejects with SkError
-export function t(key)                          // -> string; missing key -> "⟦key⟧" and console.warn
-export function applyTranslations(root)         // applies data-i18n and data-i18n-attr inside root
-export function applyTheme(themeId)             // sets <html data-theme>
-export function applyFont(fontId)               // sets --sk-text-font
-export function applyFontSize(px)               // clamps, sets --sk-text-size; -> applied integer
-export function getUiState()                    // -> copy of {lang, themeId, fontId, fontSizePx}
-export async function init({root, controls})    // controls: {language, theme, font, fontDecrease, fontIncrease, fontSize}
+loadLanguage(lang)              // makes a registered pack active, updates <html lang>; throws SkError
+isReady()                       // -> boolean; true once a pack is active
+t(key)                          // -> string; missing key -> "⟦key⟧" and console.warn
+applyTranslations(root)         // applies data-i18n and data-i18n-attr to the descendants of root
+applyTheme(themeId)             // sets <html data-theme>
+applyFont(fontId)               // sets --sk-text-font
+applyFontSize(px)               // clamps, sets --sk-text-size; -> applied integer
+getUiState()                    // -> copy of {lang, themeId, fontId, fontSizePx}
+init({root, controls})          // controls: {language, theme, font, fontDecrease, fontIncrease, fontSize}
 ```
+
+- All functions are synchronous. `applyTheme`, `applyFont` and `applyFontSize` update the UI state but do not persist it.
+- `init` applies theme, font and size before it loads the language, so they work even if the language pack fails. It fills the three `select` elements and also translates the options inside them.
 
 ### 10.2 Markup hooks
 
@@ -378,26 +386,16 @@ export async function init({root, controls})    // controls: {language, theme, f
   - `serif`: `Georgia, "Times New Roman", serif`
   - `mono`: `Consolas, "Cascadia Mono", "DejaVu Sans Mono", monospace`
 
-### 10.4 Language registry and pack
+### 10.4 Language pack
 
-`src/data/i18n/index.json`:
+Written by the runner; workers do not edit it.
 
-```json
-{
-  "schemaVersion": 1,
-  "default": "hr",
-  "languages": [
-    {"id": "hr", "file": "hr.json", "name": "Hrvatski"}
-  ]
-}
-```
-
-`src/data/i18n/hr.json` — copy verbatim:
-
-```json
+```js file=src/data/i18n/hr.js
+SK.registry.addLanguage(
 {
   "schemaVersion": 1,
   "lang": "hr",
+  "name": "Hrvatski",
   "strings": {
     "app.title": "superkeyboard",
     "modes.region": "Način rada",
@@ -428,39 +426,40 @@ export async function init({root, controls})    // controls: {language, theme, f
     "error.storageRead": "Spremljene postavke nisu ispravne; koriste se zadane."
   }
 }
+);
 ```
 
-A pack is valid if `schemaVersion` is 1, `lang` equals the requested ID, and `strings` is an object with string values. Keys missing from a pack are not fatal (see `t`).
+A pack is valid if `schemaVersion` is 1 and `strings` is an object with string values only. Keys missing from a pack are not fatal (see `t`).
 
 ### 10.5 Behaviour and events
 
-- Every user change applies immediately, persists to `superkeyboard.v1.ui`, then dispatches on `document`:
-  - `sk:languagechange` with `detail: {lang}`; `<html lang>` is updated first.
+- A user change applies immediately, persists the whole state to `superkeyboard.v1.ui`, then dispatches on `document`:
+  - `sk:languagechange` with `detail: {lang}`.
   - `sk:uichange` with `detail: {themeId, fontId, fontSizePx}`.
 - The interface language and the keyboard layout are independent settings.
 
 ## 11. Boot sequence: `app.js`
 
-1. Add the `sk:error` listener that writes to `#sk-status`.
-2. `await i18nThemes.init(...)`. On failure report and continue.
-3. `await keyboardMapper.init(...)`. On failure report and continue.
-4. Set `<html data-sk-ready="true">`.
+1. Add the `sk:error` listener. It keeps every error received and renders the list into `#sk-status`. Render again on `sk:languagechange`.
+2. Call `SK.i18nThemes.init(...)` with `root: document.body`. If it throws, report and continue.
+3. Call `SK.keyboardMapper.init(...)`. If it throws, report and continue.
+4. Render the error list once more, then set `<html data-sk-ready="true">`.
 
 `app.js` contains no layout, language or storage logic.
 
 ## 12. Errors
 
-`core/errors.js` exports `class SkError extends Error` with `code` and `detail`, and `reportError(err)`, which dispatches `sk:error` on `document` with `detail: {code, detail}`.
+`SK.errors` (`core/errors.js`): `SkError` (class, extends `Error`, constructor `(code, detail)`, both kept as properties) and `reportError(err)`, which dispatches `sk:error` on `document` with `detail: {code, detail}`.
 
-Status line format: `<translated message> [<code>] <detail>`. If no language pack is loaded: `[<code>] <detail>`. `detail` is a short technical cause, e.g. `HTTP 404 hr-qwertz-iso.json`.
+Line format in `#sk-status`: `<translated message> [<code>] <detail>`. While `isReady()` is false: `[<code>] <detail>`. `detail` is a short technical cause.
 
 | Code | Cause | Message key |
 |---|---|---|
-| `SK-KB-001` | keyboard registry or layout: unknown ID, fetch failed, or invalid JSON | `error.layoutLoad` |
+| `SK-KB-001` | layout is not registered | `error.layoutLoad` |
 | `SK-KB-002` | layout breaks V1–V9; `detail` holds the first error and the total count | `error.layoutInvalid` |
-| `SK-I18N-001` | language registry or pack: unknown ID, fetch failed, or invalid JSON | `error.languageLoad` |
-| `SK-I18N-002` | pack is invalid (§10.4) | `error.languageInvalid` |
-| `SK-LS-001` | `localStorage` is not available | `error.storageWrite` |
+| `SK-I18N-001` | language is not registered | `error.languageLoad` |
+| `SK-I18N-002` | language pack is invalid (§10.4) | `error.languageInvalid` |
+| `SK-LS-001` | `localStorage` is not available; reported once per page load | `error.storageWrite` |
 | `SK-LS-002` | stored settings are invalid | `error.storageRead` |
 
 ## 13. Planner output: `tasks/plan.json`
@@ -469,53 +468,144 @@ Status line format: `<translated message> [<code>] <detail>`. If no language pac
 {
   "schemaVersion": 1,
   "taskId": "v0.1",
-  "specPath": "specs/current_task.md",
   "steps": [
-    {"id": 1, "module": "core", "title": "...", "files": ["..."], "dependsOn": [], "specRefs": ["§4"], "acceptance": ["A1"]}
+    {"id": 1, "module": "core", "title": "...", "files": ["src/js/core/registry.js"], "dependsOn": [], "specRefs": ["3", "4"], "notes": "..."}
   ]
 }
 ```
 
-- `files` lists every file the step may touch. A worker changes no other file.
-- The plan refers to contracts by section number and does not redefine them.
-- Suggested order: folders and `.gitignore` → `serve.py` → data files → `core/` → `index.html`, `base.css`, `themes.css` → `i18n-themes` → `keyboard-mapper`, `keyboard.css` → `app.js` → contract check → `skills/`.
+- `id` counts up from 1; `dependsOn` lists only earlier IDs.
+- Every worker file of §4 appears in exactly one step; no other file appears. At most 3 files per step.
+- `specRefs` holds top-level section numbers. The worker sees only those sections, so list every section it needs.
+- `notes` adds hints, never new contracts.
+- Suggested steps: `core/` → `themes.css`, `base.css`, `index.html` → `i18n-themes.js` → `keyboard-mapper.js`, `keyboard.css` → `app.js`.
 
 ## 14. Acceptance criteria
 
-`[S]` = static, checked by `validator`. `[B]` = needs a browser. If `validator` cannot run a browser it reports `[B]` items as `PENDING-OWNER`, never as passed.
-
-| ID | Type | Criterion |
+| ID | Checked by | Criterion |
 |---|---|---|
-| A1 | S | All files of §4 exist; the branch adds no other files and changes no existing file except `.gitignore` |
-| A2 | S | All JSON files parse; `hr-qwertz-iso.json`, `hr.json` and both `index.json` files are deep-equal to the blocks in this spec |
-| A3 | S | All IDs of §6 occur exactly once in `index.html` |
-| A4 | S | No `http://` or `https://` in `src/` except the SVG namespace; no colour literals outside `themes.css`; no `innerHTML`; no `keydown`/`keyup` |
-| A5 | S | No reserved class or reserved storage key is used; no model name or model endpoint appears in `src/`, `tools/`, `skills/`, `tasks/` |
-| A6 | B | `/dev/contract-check.html` shows `PASS` for all checks below |
-| A7 | B | `/` shows the text panel at the top and the keyboard below it, with `Š Đ Č Ć Ž` in the right places and no console errors |
-| A8 | B | Theme, font and font size change immediately and survive a reload |
-| A9 | B | With the internet disconnected and `serve.py` running, everything still works |
-| A10 | B | With `superkeyboard.v1.ui` set to `{`, the page loads with defaults and `#sk-status` shows `SK-LS-002` |
-
-`contract-check.js` imports the real modules and writes `PASS n/n` or `FAIL k/n`, then one line per check, into `<pre id="sk-check-result">`. It saves and restores both storage keys. Checks:
-
-1. Canonical layout is valid; key and role counts match §5.3.
-2. One broken copy of the layout per rule V1–V9; `validateLayout` reports that rule ID each time.
-3. Index size is 114; every letter of `abcčćdđefghijklmnoprsštuvzž` is found in lower and upper case.
-4. `z` → `KeyY`/`base`; `y` → `KeyZ`/`base`; `Đ` → `BracketRight`/`shift`; `@` → `KeyV`/`altgr`; `<` → `IntlBackslash`/`base`; `>` → `IntlBackslash`/`shift`; `„` → `null`; decomposed `c` + U+030C → `Semicolon`/`base`.
-5. Every character of `text.sample` is in the index.
-6. Rendered key and legend counts match §9.3.
-7. Every `data-i18n` and `data-i18n-attr` key in `index.html` and every message key of §12 exists in `hr.json`.
-8. `applyFontSize` clamps 10 → 16 and 99 → 64.
-9. Storage rules of §8: missing key, unreadable JSON, one invalid field.
+| A1 | runner | every worker file exists; no step changed a file outside its list |
+| A2 | runner | data files match §5.3 and §10.4 exactly |
+| A3 | runner | every ID of §6 occurs exactly once in `index.html`; every translation key used there exists in the pack |
+| A4 | runner | no forbidden pattern in `src/` (see manifest) |
+| A5 | runner, headless browser on `file://` | `contract-check.html` reports `PASS` |
+| A6 | runner, headless browser on `file://` | `index.html` boots, shows 62 keys and an empty status line |
+| A7 | validator | code review against §3 and §6–§12: no contract broken, nothing out of scope added |
+| A8 | owner | look and usability at Checkpoint B |
 
 ## 15. Stop conditions
 
-Stop, write the reason to `reports/checkpoint_summary.md`, and wait for the owner when:
+The runner stops, records the reason, and waits for the project manager when:
 
-- the same defect fails twice;
+- the same step or check fails twice;
 - the layout schema (§5) or the storage contract (§8) would have to change;
-- a contract in this spec is contradictory or cannot be implemented as written;
-- a configured model or endpoint is not reachable.
+- a contract here is contradictory or cannot be implemented as written. An agent signals this by ending its answer with a line `BLOCKED: <reason>`.
 
-When all steps are done, `validator` writes `reports/checkpoint_summary.md`: changed files, result per acceptance ID, how to test, open issues. Then stop at Checkpoint B.
+After all checks the runner stops at Checkpoint B.
+
+## 16. Runner manifest
+
+```json manifest
+{
+ "workerFiles": [
+  "src/index.html",
+  "src/css/themes.css",
+  "src/css/base.css",
+  "src/css/keyboard.css",
+  "src/js/core/registry.js",
+  "src/js/core/errors.js",
+  "src/js/core/storage.js",
+  "src/js/modules/keyboard-mapper.js",
+  "src/js/modules/i18n-themes.js",
+  "src/js/app.js"
+ ],
+ "extract": {
+  "skills/keyboard-mapper/CONTRACT.md": [
+   "3",
+   "5",
+   "7",
+   "8",
+   "9",
+   "12"
+  ],
+  "skills/i18n-themes/CONTRACT.md": [
+   "3",
+   "7",
+   "8",
+   "10",
+   "12"
+  ]
+ },
+ "forbidden": [
+  {
+   "files": "src/**/*",
+   "pattern": "https?://(?!www\\.w3\\.org/2000/svg)",
+   "why": "external URL"
+  },
+  {
+   "files": "src/**/*.js",
+   "pattern": "innerHTML|insertAdjacentHTML|document\\.write",
+   "why": "HTML injection"
+  },
+  {
+   "files": "src/**/*.js",
+   "pattern": "keydown|keyup|keypress",
+   "why": "input-validator is out of scope"
+  },
+  {
+   "files": "src/js/**/*.js",
+   "pattern": "^\\s*(import|export)\\s|\\bimport\\s*\\(|\\bfetch\\s*\\(|XMLHttpRequest|serviceWorker",
+   "why": "does not work on file://"
+  },
+  {
+   "files": "src/index.html",
+   "pattern": "type\\s*=\\s*[\"']module[\"']",
+   "why": "does not work on file://"
+  },
+  {
+   "files": "src/css/[bk]*.css",
+   "pattern": "#[0-9a-fA-F]{3,8}\\b(?=[^{}]*[;}])|\\b(rgb|hsl)a?\\(",
+   "why": "colour literal outside themes.css"
+  },
+  {
+   "files": "src/**/*",
+   "pattern": "sk-key--(next|pressed|error)|superkeyboard\\.v1\\.(layouts|texts|scores)",
+   "why": "reserved name"
+  }
+ ],
+ "html": {
+  "file": "src/index.html",
+  "pack": "src/data/i18n/hr.js",
+  "ids": [
+   "sk-header",
+   "sk-mode-nav",
+   "sk-mode-learning",
+   "sk-mode-text",
+   "sk-mode-computer",
+   "sk-settings",
+   "sk-select-language",
+   "sk-select-keyboard",
+   "sk-select-theme",
+   "sk-select-font",
+   "sk-font-decrease",
+   "sk-font-increase",
+   "sk-font-size",
+   "sk-text-panel",
+   "sk-text-display",
+   "sk-keyboard",
+   "sk-status"
+  ]
+ },
+ "contractCheck": "specs/acceptance/contract-check.html",
+ "boot": {
+  "page": "src/index.html",
+  "contains": [
+   "data-sk-ready=\"true\""
+  ],
+  "count": {
+   "data-code=\"": 62,
+   "[SK-": 0
+  }
+ }
+}
+```

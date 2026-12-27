@@ -14,7 +14,9 @@ backups/
 .tools/
 .docs/
 work/
+docs/
 AGENTS.md
+SKILL.md
 
 # Python environments; tools/gis/pyproject.toml + uv.lock ARE committed
 .venv/
@@ -27,3 +29,9 @@ __pycache__/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Agent run output (prompts, logs, reports)
+reports/
+
+# Files the Claude app saves next to the project
+Claude outputs/

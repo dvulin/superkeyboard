@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="hr" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>superkeyboard contract check</title>
+<script>
+window.__loadErrors = [];
+window.addEventListener("error", function (e) {
+  window.__loadErrors.push(e.target && e.target.src ? "not loaded: " + e.target.getAttribute("src") : String(e.message));
+}, true);
+</script>
+<script defer src="../../src/js/core/registry.js"></script>
+<script defer src="../../src/js/core/errors.js"></script>
+<script defer src="../../src/js/core/storage.js"></script>
+<script defer src="../../src/data/keyboards/hr-qwertz-iso.js"></script>
+<script defer src="../../src/data/i18n/hr.js"></script>
+<script defer src="../../src/js/modules/keyboard-mapper.js"></script>
+<script defer src="../../src/js/modules/i18n-themes.js"></script>
+<script defer src="contract-check.js"></script>
+</head>
+<body>
+<pre id="sk-check-result">NOT RUN</pre>
+<div id="sandbox" hidden></div>
+</body>
+</html>

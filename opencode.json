@@ -1,0 +1,51 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "share": "disabled",
+  "enabled_providers": ["a6000-strata", "a6000-ollama"],
+  "agents": {
+    "title": { "model": "a6000-strata/qwen4-35b-a3b-ultra" },
+    "planner": {
+      "description": "Splits the approved spec into tasks/plan.json. Started by tools/pipeline.py.",
+      "mode": "primary",
+      "model": "a6000-strata/qwen4-35b-a3b-ultra",
+      "steps": 40,
+      "system": "{file:./tools/agents/planner.md}",
+      "permissions": [
+        { "action": "*", "resource": "*", "effect": "deny" },
+        { "action": "read", "resource": "*", "effect": "allow" },
+        { "action": "glob", "resource": "*", "effect": "allow" },
+        { "action": "grep", "resource": "*", "effect": "allow" },
+        { "action": "edit", "resource": "tasks/plan.json", "effect": "allow" }
+      ]
+    },
+    "worker": {
+      "description": "Implements one plan step. Started by tools/pipeline.py.",
+      "mode": "primary",
+      "model": "a6000-ollama/qwen3.8:27b-mtp-q4_K_M",
+      "steps": 60,
+      "system": "{file:./tools/agents/worker.md}",
+      "permissions": [
+        { "action": "*", "resource": "*", "effect": "deny" },
+        { "action": "read", "resource": "*", "effect": "allow" },
+        { "action": "glob", "resource": "*", "effect": "allow" },
+        { "action": "grep", "resource": "*", "effect": "allow" },
+        { "action": "edit", "resource": "src/*", "effect": "allow" },
+        { "action": "edit", "resource": "src/data/*", "effect": "deny" }
+      ]
+    },
+    "validator": {
+      "description": "Reviews the finished branch against the spec. Started by tools/pipeline.py.",
+      "mode": "primary",
+      "model": "a6000-strata/qwen4-35b-a3b-ultra",
+      "steps": 60,
+      "system": "{file:./tools/agents/validator.md}",
+      "permissions": [
+        { "action": "*", "resource": "*", "effect": "deny" },
+        { "action": "read", "resource": "*", "effect": "allow" },
+        { "action": "glob", "resource": "*", "effect": "allow" },
+        { "action": "grep", "resource": "*", "effect": "allow" },
+        { "action": "edit", "resource": "reports/checkpoint_summary.md", "effect": "allow" }
+      ]
+    }
+  }
+}
