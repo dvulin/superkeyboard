@@ -3,6 +3,7 @@
 
   var keyboards = [];
   var languages = [];
+  var texts = [];
 
   SK.registry = {
     /** Called by keyboard data files. Never throws; does no validation. */
@@ -15,6 +16,15 @@
       languages.push(pack);
     },
 
+    /** Called by texts data files with an array of {name, text}. Never throws; does no validation. */
+    addTexts: function (list) {
+      if (list !== null && typeof list === "object" && Array.isArray(list)) {
+        for (var i = 0; i < list.length; i += 1) {
+          texts.push(list[i]);
+        }
+      }
+    },
+
     /** -> array of layouts in registration order */
     keyboards: function () {
       return keyboards.slice();
@@ -23,6 +33,11 @@
     /** -> array of packs in registration order */
     languages: function () {
       return languages.slice();
+    },
+
+    /** -> array of all registered {name, text} in registration order */
+    texts: function () {
+      return texts.slice();
     },
 
     /** -> layout | null */

@@ -37,9 +37,10 @@
   /**
    * Reads a stored state object. Neither function throws.
    * Key missing: defaults, no report. Unreadable JSON, wrong schemaVersion:
-   * all defaults, one SK-LS-002. Bad fields: default for those fields only,
-   * one SK-LS-002 whose detail names every such field. localStorage throws:
-   * in-memory fallback, SK-LS-001 once per page load.
+   * all defaults, one SK-LS-002. Missing field: its default, no report.
+   * Present but invalid field: its default, one SK-LS-002 whose detail
+   * names every such field. localStorage throws: in-memory fallback,
+   * SK-LS-001 once per page load.
    * @param {string} key
    * @param {Object<string,{default:*, isValid:(v:*)=>boolean}>} fields
    * @returns {Object} object with every field set
@@ -95,7 +96,10 @@
         continue;
       }
       spec = fieldSpec(fields, name);
-      if (!Object.prototype.hasOwnProperty.call(parsed, name) || !isFieldValid(spec, parsed[name])) {
+      if (!Object.prototype.hasOwnProperty.call(parsed, name)) {
+        continue;
+      }
+      if (!isFieldValid(spec, parsed[name])) {
         bad.push(name);
       } else {
         result[name] = parsed[name];
