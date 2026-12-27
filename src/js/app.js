@@ -21,6 +21,8 @@
   var lastSession = null;
   var validatorApi = null;
 
+  var lastVolume = null;
+
   var panelRef = null;
   var textDisplayRef = null;
   var progressRef = null;
@@ -137,6 +139,18 @@
     var key = detail !== null ? detail.key : null;
     lastSession = session;
 
+    /* §10.2: char -> key or error per key.correct; backspace/end -> key; new -> nothing. */
+    if (SK.sound !== null && typeof SK.sound.play === "function" && detail !== null) {
+      var kind = typeof detail.kind === "string" ? detail.kind : null;
+      if (kind === "char") {
+        if (key !== null && key !== undefined) {
+          SK.sound.play(key.correct ? "key" : "error");
+        }
+      } else if (kind === "backspace" || kind === "end") {
+        SK.sound.play("key");
+      }
+    }
+
     if (SK.textView !== null && typeof SK.textView.render === "function" && textDisplayRef !== null && session !== null) {
       SK.textView.render(session, textDisplayRef);
       if (typeof SK.textView.follow === "function") {
@@ -160,6 +174,20 @@
     }
 
     updateHint();
+  }
+
+  /** §10.2: on sk:uichange, when detail.volume differs from the last volume,
+      setVolume and play a "key" sample. */
+  function onUiChange(event) {
+    var detail = detailOf(event);
+    if (detail === null || typeof detail.volume !== "number" || detail.volume === lastVolume) {
+      return;
+    }
+    lastVolume = detail.volume;
+    if (SK.sound !== null && typeof SK.sound.setVolume === "function" && typeof SK.sound.play === "function") {
+      SK.sound.setVolume(detail.volume);
+      SK.sound.play("key");
+    }
   }
 
   function onTextChange(event) {
@@ -259,9 +287,19 @@
             font: byId("sk-select-font"),
             fontDecrease: byId("sk-font-decrease"),
             fontIncrease: byId("sk-font-increase"),
-            fontSize: byId("sk-font-size")
+            fontSize: byId("sk-font-size"),
+            volume: byId("sk-volume")
           }
         });
+        /* §10.2: seed the sound volume from the UI state right after init. */
+        if (
+          SK.sound !== null && typeof SK.sound.setVolume === "function" &&
+          SK.i18nThemes !== null && typeof SK.i18nThemes.getUiState === "function"
+        ) {
+          var uiState = SK.i18nThemes.getUiState();
+          SK.sound.setVolume(uiState.volume);
+          lastVolume = uiState.volume;
+        }
       } catch (err) {
         reportSafe(err);
       }
@@ -301,6 +339,7 @@
     document.addEventListener("sk:textchange", onTextChange);
     document.addEventListener("sk:textsloaded", onTextsLoaded);
     document.addEventListener("sk:layoutchange", onLayoutChange);
+    document.addEventListener("sk:uichange", onUiChange);
     if (panelRef !== null) {
       panelRef.addEventListener("focus", updateHint);
       panelRef.addEventListener("blur", updateHint);
@@ -320,6 +359,15 @@
             return index;
           }
         });
+      } catch (err) {
+        reportSafe(err);
+      }
+    }
+
+    // §10.2: stopwatch on #sk-time, before input-validator init; report and continue when it throws.
+    if (SK.scoringStorage !== null && typeof SK.scoringStorage.initStopwatch === "function") {
+      try {
+        SK.scoringStorage.initStopwatch({ output: byId("sk-time") });
       } catch (err) {
         reportSafe(err);
       }
