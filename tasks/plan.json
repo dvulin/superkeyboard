@@ -1,124 +1,105 @@
 {
   "schemaVersion": 1,
-  "taskId": "v0.2",
+  "taskId": "v0.2.1",
   "steps": [
     {
       "id": 1,
       "module": "core",
-      "title": "Registry text API and storage missing-field rule",
+      "title": "Core sound module",
       "files": [
-        "src/js/core/registry.js",
-        "src/js/core/storage.js"
+        "src/js/core/sound.js"
       ],
       "dependsOn": [],
-      "specRefs": ["3", "4", "8"],
+      "specRefs": ["3", "6"],
       "notes": [
-        "Edit both files in place; keep everything this spec does not change.",
-        "registry: add addTexts(list) and texts() exactly as in §4; addTexts never throws.",
-        "storage: only the readState rule of §8 changes — a field missing from an otherwise valid stored object gets its default without an error; a present but invalid field still gets its default and is named in one SK-LS-002. Everything else in the file stays as it is.",
-        "Strict-mode IIFE per §3; no import, export, fetch, innerHTML."
+        "New file; strict-mode IIFE that adds exactly one property, SK.sound (§3). This is the only file that touches the Web Audio API.",
+        "setVolume and play exactly as in §6: start value 50, any non-number ignored, play never throws, nothing happens at volume 0, for an unknown name or without window.AudioContext.",
+        "Create the AudioContext lazily at the first audible play and keep it; if state is suspended call resume() and catch the rejected promise.",
+        "One new oscillator and one new gain node per call into destination, overlapping sounds allowed; use exactly the values of the §6 table.",
+        "No DOM lookup by ID, no other SK property, no Date.now and no new Audio."
       ]
     },
     {
       "id": 2,
-      "module": "input-validator",
-      "title": "Module input-validator",
+      "module": "input-validator+core",
+      "title": "Event detail kind and the textView follow fix",
       "files": [
-        "src/js/modules/input-validator.js"
+        "src/js/modules/input-validator.js",
+        "src/js/core/text-view.js"
       ],
-      "dependsOn": [1],
-      "specRefs": ["3", "5", "8"],
+      "dependsOn": [],
+      "specRefs": ["3", "5", "10"],
       "notes": [
-        "New file; IIFE adding only SK.inputValidator (§3).",
-        "Implement the Session shape, the pure applyChar/applyBackspace rules and readKey of §5.1–§5.3 exactly as written; sessions are frozen, arrays frozen too, functions never change their input.",
-        "Only this module listens to keyboard events; keydown on the panel passed in, preventDefault then apply, dispatch sk:typingchange only when the session object changed (§5.4).",
-        "Persist via SK.storage with the key superkeyboard.v1.typing per §8; no DOM lookup by ID, elements come from init().",
-        "No Date.now/performance.now, no timing or speed logic."
+        "Edit both files in place; keep everything this spec does not change.",
+        "input-validator: the detail of sk:typingchange gets one more field, kind, with exactly the four values of the §5 table; session and key stay as they are and the event is still dispatched only when the session changed.",
+        "text-view: fix follow() per §10.1 — compare the cell position cellRect.top - scrollerRect.top without adding scrollTop, and set the new scrollTop to the old one plus the distance of the cell from the centre, limited to the scroll range.",
+        "Only input-validator listens to key events; text-view stays without timers and without performance.now."
       ]
     },
     {
       "id": 3,
-      "module": "core+lookahead",
-      "title": "Core textView and module lookahead-engine",
+      "module": "i18n-themes",
+      "title": "Volume in the UI state",
       "files": [
-        "src/js/core/text-view.js",
-        "src/js/modules/lookahead-engine.js"
+        "src/js/modules/i18n-themes.js"
       ],
-      "dependsOn": [1],
-      "specRefs": ["3", "7", "9", "10"],
+      "dependsOn": [],
+      "specRefs": ["3", "7"],
       "notes": [
-        "Both new files; each a strict-mode IIFE adding exactly one SK property (§3).",
-        "textView: one span.sk-cell per entry of session.chars with the class and data-typed rules of §10; role=\"img\" and aria-label on host; createElement/textContent only, no innerHTML.",
-        "lookaheadEngine: compute/apply/markKey per §9.1; pure compute, lowest rank wins, modifier keys only for rank 1 with the Shift/AltGr side rules; codes without an element are skipped without an error.",
-        "The classes sk-cell--* and sk-key--next-*/--error are styled in later steps; here only apply/remove them."
+        "Edit in place; keep the existing language, theme, font and font-size behaviour.",
+        "§7 is the whole storage change: one more field volume (integer 0–100, default 50) in superkeyboard.v1.ui; do not add, rename or restructure any storage key.",
+        "applyVolume(percent) rounds and clamps to 0–100, updates the UI state, does not persist, makes no sound and returns the applied integer.",
+        "getUiState() and the detail of sk:uichange also contain volume; init sets controls.volume from the state although the control may be missing, and on its change event applies, persists and dispatches sk:uichange."
       ]
     },
     {
       "id": 4,
       "module": "scoring-storage",
-      "title": "Module scoring-storage (text library)",
+      "title": "Stopwatch and the pickText fix",
       "files": [
         "src/js/modules/scoring-storage.js"
       ],
-      "dependsOn": [1],
-      "specRefs": ["3", "8", "12"],
+      "dependsOn": [2],
+      "specRefs": ["3", "5", "8"],
       "notes": [
-        "New file; IIFE adding only SK.scoringStorage; only the text library of §12, no scoring, no timing (§1).",
-        "countChars/cleanText/decodeText/readFolder/pickText are pure except readFolder's file reading; follow the rule order of §12.2 exactly, including the decode fallback chain and the cleanText replacement order.",
-        "init reads superkeyboard.v1.textlength and superkeyboard.v1.texts via SK.storage (§8), dispatches the first sk:textchange; the folder-input flow and sk:textsloaded order are in §12.3.",
-        "No absolute paths; the folder comes only from the file input."
+        "Edit in place; everything about the text library stays as it is except §8.3.",
+        "formatTime is pure: m:ss rounded down, and with tenths the form written in §8.1, also rounded down; negative or non-number behaves like 0.",
+        "initStopwatch writes 0:00 into output.textContent, listens to sk:typingchange on document and follows the §8.2 table; the 200 ms interval runs only while the stopwatch runs and is cleared when it stops; elapsed() also answers after the end.",
+        "Measure with the difference of two now() values, never by counting intervals; now() defaults to performance.now and may be passed in for tests.",
+        "§8.3: choose among all in-range texts when every candidate is called lastName, instead of returning null."
       ]
     },
     {
       "id": 5,
-      "module": "keyboard-mapper",
-      "title": "Keyboard size, Enter key path and key mark styles",
+      "module": "ui",
+      "title": "Page: volume control, stopwatch output, low-window keyboard",
       "files": [
-        "src/js/modules/keyboard-mapper.js",
-        "src/css/keyboard.css"
+        "src/index.html",
+        "src/css/base.css"
       ],
       "dependsOn": [1],
-      "specRefs": ["3", "6", "7", "8", "9"],
+      "specRefs": ["3", "4", "9", "11"],
       "notes": [
-        "Edit both files in place; keep existing behaviour this spec does not change.",
-        "keyboard-mapper: init accepts sizeSelect (§9.2), fills the size options, applies --sk-keyboard-scale on host at init and on change, persists layoutId and scalePercent together under superkeyboard.v1.keyboard (§8); the iso-enter notch gets the 2-unit inset of §7.",
-        "keyboard.css: only the selectors and rules of the keyboard table in §7, with the stated precedence (error over next-N, next-N over modifier/control fill); colours come from the custom properties, no colour literals, no transitions or animations on marks.",
-        "Do not add the reserved class sk-key--pressed or any out-of-scope feature."
+        "index.html: add exactly the two elements of the §9 table, #sk-volume last in #sk-settings and #sk-time first in #sk-typing-bar, each ID once, with the label elements the table names; keep every other existing element, ID and attribute.",
+        "index.html: add <script defer src=\"js/core/sound.js\"></script> directly after js/core/text-view.js (§4); classic scripts only, no type=\"module\", no external URL.",
+        "The translation keys settings.volume and typing.time are already in the language pack (§11, written by the runner); do not edit any data file.",
+        "base.css: the value styles of #sk-time, #sk-progress and #sk-errors, the about 6rem width of #sk-volume and the new #sk-keyboard width exactly as written in §9; no colour literals here, they belong to themes.css, and no other rule changes."
       ]
     },
     {
       "id": 6,
-      "module": "ui",
-      "title": "Page layout: index.html, themes.css, base.css",
-      "files": [
-        "src/index.html",
-        "src/css/themes.css",
-        "src/css/base.css"
-      ],
-      "dependsOn": [2, 3, 4, 5],
-      "specRefs": ["3", "4", "6", "7"],
-      "notes": [
-        "index.html: add exactly the elements and attributes of §6.2, every ID once; keep all other existing elements, IDs and attributes; classic <script defer> tags in the order of §4, including the new core/text-view.js, modules/input-validator.js, modules/lookahead-engine.js and modules/scoring-storage.js; no type=\"module\".",
-        "Every data-i18n key used in index.html must exist in the language pack (the runner writes src/data/i18n/hr.js from §13; do not edit data files).",
-        "themes.css: add the four theme properties of §7 with the given values plus the three :root lookahead percentages; no other file gets colour literals.",
-        "base.css: the page column layout and the text styles of §6.1 and the text table of §7; no horizontal scrollbar from 360 px up; the panel is focusable with a visible outline.",
-        "#sk-text-folder is visually hidden but focusable and its label shows the focus outline; #sk-font-size-group never wraps."
-      ]
-    },
-    {
-      "id": 7,
       "module": "app",
       "title": "Wiring in app.js",
       "files": [
         "src/js/app.js"
       ],
-      "dependsOn": [2, 3, 4, 5, 6],
-      "specRefs": ["3", "5", "6", "9", "10", "11", "12"],
+      "dependsOn": [1, 2, 3, 4, 5],
+      "specRefs": ["3", "5", "6", "7", "8", "10"],
       "notes": [
-        "Edit in place; keep the existing boot steps 1–3 and pass sizeSelect to the keyboard, then follow §11 exactly, including the error-continue rule and the event table.",
-        "app.js adds nothing to SK and contains no typing, layout, language, text or storage logic; all connections go through DOM events on document.",
-        "Hint rules and their focus/blur updates are in §11; the lookahead re-apply on sk:layoutchange uses loadLayout and buildCharIndex from §3.",
-        "No keydown/keyup/keypress listener in this file (§3: only input-validator listens to keys)."
+        "Edit in place; keep the existing boot order and follow §10.2 exactly, including the rule that a throwing initStopwatch is reported and the start continues.",
+        "Pass volume: #sk-volume in the controls of SK.i18nThemes.init and call SK.sound.setVolume(getUiState().volume) right after it.",
+        "On sk:typingchange: char plays key or error according to key.correct, backspace and end play key, new plays nothing; on sk:uichange, setVolume and play a sample only when detail.volume differs from the last volume.",
+        "app.js adds nothing to SK and contains no sound, time, typing, text or storage logic; all connections go through DOM events on document, and this file has no key event listener."
       ]
     }
   ]
