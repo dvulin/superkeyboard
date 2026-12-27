@@ -107,7 +107,7 @@
 
     var scrollerTop = scroller.getBoundingClientRect().top;
     var cellRect = cell.getBoundingClientRect();
-    var top = cellRect.top - scrollerTop + (scroller.scrollTop || 0);
+    var top = cellRect.top - scrollerTop;
     var bottom = top + cellRect.height;
 
     // Already fully inside the middle half: nothing to do.
@@ -115,7 +115,7 @@
       return;
     }
 
-    var target = top - height / 2;
+    var target = (scroller.scrollTop || 0) + (top - height / 2);
     var max = scroller.scrollHeight - height;
     if (target < 0) {
       target = 0;

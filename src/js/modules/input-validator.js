@@ -45,8 +45,8 @@
     return count;
   }
 
-  function dispatchTyping(key) {
-    document.dispatchEvent(new CustomEvent("sk:typingchange", { detail: { session: session, key: key } }));
+  function dispatchTyping(key, kind) {
+    document.dispatchEvent(new CustomEvent("sk:typingchange", { detail: { session: session, key: key, kind: kind } }));
   }
 
   function focusPanel() {
@@ -206,7 +206,7 @@
     if (action.type === "backspace") {
       session = applyBackspace(session);
       if (session !== old) {
-        dispatchTyping(null);
+        dispatchTyping(null, "backspace");
       }
       return;
     }
@@ -231,7 +231,7 @@
       key = { code: event.code, correct: correct };
     }
     session = next;
-    dispatchTyping(key);
+    dispatchTyping(key, finishByEnter ? "end" : "char");
   }
 
   function onModeChange() {
@@ -241,13 +241,13 @@
     var mode = isTypingMode(modeSelectRef.value) ? modeSelectRef.value : "strict";
     SK.storage.writeState(STORAGE_KEY, { typingMode: mode });
     session = createSession(text, mode);
-    dispatchTyping(null);
+    dispatchTyping(null, "new");
     focusPanel();
   }
 
   function onRestart() {
     session = createSession(text, currentMode());
-    dispatchTyping(null);
+    dispatchTyping(null, "new");
     focusPanel();
   }
 
@@ -255,7 +255,7 @@
   function setText(newText) {
     text = typeof newText === "string" ? newText : "";
     session = createSession(text, currentMode());
-    dispatchTyping(null);
+    dispatchTyping(null, "new");
   }
 
   /**
@@ -295,7 +295,7 @@
       boundRestart = restartRef;
     }
 
-    dispatchTyping(null);
+    dispatchTyping(null, "new");
     focusPanel();
 
     return {
