@@ -386,6 +386,53 @@
   }
 
   /**
+   * Pure CPS (§5.1). Counts the positions i < typed.length with
+   * typed[i] === chars[i], divided by the seconds ms / 1000. `0` if `ms`
+   * is not greater than 0. In `strict` every entry of typed is correct;
+   * in `free` wrong characters do not count until they are corrected.
+   * @param {Object} session frozen Session (chars, typed, ...)
+   * @param {number} ms elapsed milliseconds
+   * @returns {number}
+   */
+  function cps(session, ms) {
+    if (typeof ms !== "number" || !isFinite(ms) || ms <= 0) {
+      return 0;
+    }
+    if (session === null || typeof session !== "object") {
+      return 0;
+    }
+    var typed = Array.isArray(session.typed) ? session.typed : null;
+    var chars = Array.isArray(session.chars) ? session.chars : null;
+    if (typed === null || chars === null) {
+      return 0;
+    }
+    var correct = 0;
+    for (var i = 0; i < typed.length && i < chars.length; i += 1) {
+      if (typed[i] === chars[i]) {
+        correct += 1;
+      }
+    }
+    return correct / (ms / 1000);
+  }
+
+  /**
+   * Pure CPS formatting (§5.1): rounded to one decimal, always with one
+   * decimal and a comma, e.g. `0,0`, `3,4`, `12,0`. Negative or not a
+   * finite number -> `0,0`.
+   * @param {*} value
+   * @returns {string}
+   */
+  function formatCps(value) {
+    if (typeof value !== "number" || !isFinite(value) || value < 0) {
+      value = 0;
+    }
+    var tenths = Math.round(value * 10);
+    var whole = Math.floor(tenths / 10);
+    var d = tenths % 10;
+    return whole + "," + d;
+  }
+
+  /**
    * Texts of the last loaded folder, otherwise the registered texts (§12.1).
    * @returns {Array} Text[]
    */
@@ -525,12 +572,20 @@
    * interval is cleared when it stops. Backspace and settings changes do not
    * stop it; it never pauses on focus loss. Elapsed is the difference of two
    * `now()` values, and `elapsed()` also answers after the end.
-   * @param {{output: Element, now?: Function}} options
+   * In addition, when `cpsOutput` is given, `cpsOutput.textContent` shows
+   * formatCps(cps(session, elapsed)) with the session of the last
+   * sk:typingchange (§5.2): `0,0` at the start and on kind "new",
+   * refreshed on every sk:typingchange and every 200 ms refresh while
+   * running and showing `0,0` as long as less than 1000 ms have passed;
+   * the final value (also below 1000 ms) stays once session.done becomes
+   * true, until "new".
+   * @param {{output: Element, cpsOutput?: Element, now?: Function}} options
    * @returns {{elapsed: () => number}}
    */
   function initStopwatch(options) {
     var opts = (options !== null && typeof options === "object") ? options : {};
     var output = (opts.output !== null && typeof opts.output === "object") ? opts.output : null;
+    var cpsOutput = (opts.cpsOutput !== null && typeof opts.cpsOutput === "object") ? opts.cpsOutput : null;
     var nowFn;
     if (typeof opts.now === "function") {
       nowFn = opts.now;
@@ -544,6 +599,8 @@
     var startStamp = null;
     var endStamp = null;
     var timer = null;
+    var lastSession = null; // session of the last sk:typingchange
+    var finished = false;   // session.done has become true; stays until "new"
 
     function currentNow() {
       try {
@@ -577,8 +634,28 @@
       }
     }
 
+    function showCps(text) {
+      if (cpsOutput === null || typeof cpsOutput !== "object") {
+        return;
+      }
+      try {
+        cpsOutput.textContent = text;
+      } catch (e) {
+        /* cpsOutput does not accept textContent */
+      }
+    }
+
+    function updateCps() {
+      if (finished || elapsed() >= 1000) {
+        showCps(formatCps(cps(lastSession, elapsed())));
+      } else {
+        showCps("0,0");
+      }
+    }
+
     function refresh() {
       show(formatTime(elapsed(), false));
+      updateCps();
     }
 
     function stop() {
@@ -611,7 +688,9 @@
       stop();
       startStamp = null;
       endStamp = null;
+      finished = false;
       show("0:00");
+      showCps("0,0");
     }
 
     function onTypingChange(event) {
@@ -619,6 +698,10 @@
       var kind = (detail !== null && typeof detail.kind === "string") ? detail.kind : null;
       var session = (detail !== null && detail.session !== null && typeof detail.session === "object") ? detail.session : null;
       var done = (session !== null && session.done === true);
+
+      if (session !== null) {
+        lastSession = session;
+      }
 
       if (kind === "new") {
         reset();
@@ -630,11 +713,15 @@
 
       if (done) {
         stop();
+        finished = true;
         show(formatTime(elapsed(), true));
       }
+
+      updateCps();
     }
 
     show("0:00");
+    showCps("0,0");
     if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
       document.addEventListener("sk:typingchange", onTypingChange);
     }
@@ -650,6 +737,8 @@
     pickText: pickText,
     library: library,
     formatTime: formatTime,
+    cps: cps,
+    formatCps: formatCps,
     initStopwatch: initStopwatch,
     init: init
   };
