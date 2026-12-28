@@ -305,6 +305,15 @@
       }
     }
 
+    // Tooltip: attach after the language has been applied; report and continue when it throws.
+    if (SK.tooltip !== null && typeof SK.tooltip.init === "function") {
+      try {
+        SK.tooltip.init({ root: document.body, tip: byId("sk-tooltip") });
+      } catch (err) {
+        reportSafe(err);
+      }
+    }
+
     // 3. keyboard-mapper init; report and continue when it throws.
     //    Keeps the character index (empty Map when null, §11).
     index = new Map();
@@ -367,7 +376,7 @@
     // §10.2: stopwatch on #sk-time, before input-validator init; report and continue when it throws.
     if (SK.scoringStorage !== null && typeof SK.scoringStorage.initStopwatch === "function") {
       try {
-        SK.scoringStorage.initStopwatch({ output: byId("sk-time"), cpsOutput: byId("sk-cps") });
+        SK.scoringStorage.initStopwatch({ output: byId("sk-time"), cpsOutput: byId("sk-cps"), wpmOutput: byId("sk-wpm") });
       } catch (err) {
         reportSafe(err);
       }
