@@ -433,6 +433,30 @@
   }
 
   /**
+   * Pure WPM (§5.1). One word is 5 correct characters, so
+   * `cps(session, ms) * 60 / 5`.
+   * @param {Object} session frozen Session (chars, typed, ...)
+   * @param {number} ms elapsed milliseconds
+   * @returns {number}
+   */
+  function wpm(session, ms) {
+    return cps(session, ms) * 60 / 5;
+  }
+
+  /**
+   * Pure WPM formatting (§5.1): rounded to a whole number, no unit,
+   * e.g. `0`, `41`. Negative or not a finite number -> `0`.
+   * @param {*} value
+   * @returns {string}
+   */
+  function formatWpm(value) {
+    if (typeof value !== "number" || !isFinite(value) || value < 0) {
+      return "0";
+    }
+    return String(Math.round(value));
+  }
+
+  /**
    * Texts of the last loaded folder, otherwise the registered texts (§12.1).
    * @returns {Array} Text[]
    */
@@ -562,30 +586,46 @@
   }
 
   /**
-   * Stopwatch (§8.1, §8.2). Shows `0:00` in `output.textContent` and
-   * listens to `sk:typingchange` on `document`:
-   *   - kind "new":    stop, set to 0, show `0:00`
-   *   - kind "char":   if at 0 and not running: start (first char, any)
-   *   - any:           if session.done is true: stop, show the final time
-   *                    with tenths
+   * Stopwatch: from the first key to the last key (§5.2, §8.1, §8.2).
+   * Shows `0:00` in `output.textContent` and listens to `sk:typingchange`
+   * on `document` with capture set to true:
+   *   - kind "new": stop, back to 0, as today
+   *   - kind "char" while at 0: start (first key, a wrong one too)
+   *   - after any event the session is full, and it runs: stop at this
+   *     moment; show the final time with tenths, the final CPS and the
+   *     final WPM
+   *   - after any event the session is full, and it is already stopped:
+   *     the end moment does not change; refresh the outputs. So `Enter`
+   *     at the end of a `free` text adds no time
+   *   - after a backspace the session is not full any more: run again, as
+   *     if it had never stopped; elapsed is again `now` minus the moment
+   *     of the first key; the time is shown without tenths again
+   * `full` means: session.done is true, or session.typed.length >=
+   * session.chars.length. The final values stay until "new" or until it
+   * runs again.
    * While it runs, `output` is refreshed every 200 ms without tenths; the
-   * interval is cleared when it stops. Backspace and settings changes do not
-   * stop it; it never pauses on focus loss. Elapsed is the difference of two
-   * `now()` values, and `elapsed()` also answers after the end.
+   * interval is cleared when it stops. Backspace and settings changes do
+   * not stop it; it never pauses on focus loss. Elapsed is the difference
+   * of two `now()` values, and `elapsed()` also answers after the end.
    * In addition, when `cpsOutput` is given, `cpsOutput.textContent` shows
    * formatCps(cps(session, elapsed)) with the session of the last
-   * sk:typingchange (§5.2): `0,0` at the start and on kind "new",
+   * sk:typingchange (§5.1): `0,0` at the start and on kind "new",
    * refreshed on every sk:typingchange and every 200 ms refresh while
    * running and showing `0,0` as long as less than 1000 ms have passed;
-   * the final value (also below 1000 ms) stays once session.done becomes
-   * true, until "new".
-   * @param {{output: Element, cpsOutput?: Element, now?: Function}} options
+   * the final value (also below 1000 ms) stays once the session is full,
+   * until "new" or until it runs again. When `wpmOutput` is given,
+   * `wpmOutput.textContent` shows formatWpm(wpm(session, elapsed)) at
+   * exactly the same moments as `cpsOutput` shows CPS, and `0` wherever
+   * `cpsOutput` shows `0,0` because of the start, kind "new" or the first
+   * second.
+   * @param {{output: Element, cpsOutput?: Element, wpmOutput?: Element, now?: Function}} options
    * @returns {{elapsed: () => number}}
    */
   function initStopwatch(options) {
     var opts = (options !== null && typeof options === "object") ? options : {};
     var output = (opts.output !== null && typeof opts.output === "object") ? opts.output : null;
     var cpsOutput = (opts.cpsOutput !== null && typeof opts.cpsOutput === "object") ? opts.cpsOutput : null;
+    var wpmOutput = (opts.wpmOutput !== null && typeof opts.wpmOutput === "object") ? opts.wpmOutput : null;
     var nowFn;
     if (typeof opts.now === "function") {
       nowFn = opts.now;
@@ -596,11 +636,11 @@
     }
 
     var running = false;
-    var startStamp = null;
-    var endStamp = null;
+    var startStamp = null; // moment of the first key; kept when it runs again
+    var endStamp = null;   // moment the session became full
     var timer = null;
     var lastSession = null; // session of the last sk:typingchange
-    var finished = false;   // session.done has become true; stays until "new"
+    var finished = false;   // stopped because full; stays until "new" or run again
 
     function currentNow() {
       try {
@@ -621,6 +661,19 @@
       }
       var ms = end - startStamp;
       return ms > 0 ? ms : 0;
+    }
+
+    /** `full` (§5.2): session.done is true, or typed covers all chars. */
+    function isFull(session) {
+      if (session === null || typeof session !== "object") {
+        return false;
+      }
+      if (session.done === true) {
+        return true;
+      }
+      var typed = Array.isArray(session.typed) ? session.typed : null;
+      var chars = Array.isArray(session.chars) ? session.chars : null;
+      return typed !== null && chars !== null && typed.length >= chars.length;
     }
 
     function show(text) {
@@ -645,6 +698,17 @@
       }
     }
 
+    function showWpm(text) {
+      if (wpmOutput === null || typeof wpmOutput !== "object") {
+        return;
+      }
+      try {
+        wpmOutput.textContent = text;
+      } catch (e) {
+        /* wpmOutput does not accept textContent */
+      }
+    }
+
     function updateCps() {
       if (finished || elapsed() >= 1000) {
         showCps(formatCps(cps(lastSession, elapsed())));
@@ -653,9 +717,18 @@
       }
     }
 
+    function updateWpm() {
+      if (finished || elapsed() >= 1000) {
+        showWpm(formatWpm(wpm(lastSession, elapsed())));
+      } else {
+        showWpm("0");
+      }
+    }
+
     function refresh() {
       show(formatTime(elapsed(), false));
       updateCps();
+      updateWpm();
     }
 
     function stop() {
@@ -674,7 +747,10 @@
         return;
       }
       running = true;
-      startStamp = currentNow();
+      if (startStamp === null) {
+        // first key; when it runs again, the first key's moment is kept
+        startStamp = currentNow();
+      }
       endStamp = null;
       if (timer !== null) {
         clearInterval(timer);
@@ -691,13 +767,13 @@
       finished = false;
       show("0:00");
       showCps("0,0");
+      showWpm("0");
     }
 
     function onTypingChange(event) {
       var detail = (event !== null && event.detail !== null && typeof event.detail === "object") ? event.detail : null;
       var kind = (detail !== null && typeof detail.kind === "string") ? detail.kind : null;
       var session = (detail !== null && detail.session !== null && typeof detail.session === "object") ? detail.session : null;
-      var done = (session !== null && session.done === true);
 
       if (session !== null) {
         lastSession = session;
@@ -711,19 +787,29 @@
         }
       }
 
-      if (done) {
-        stop();
+      if (isFull(session)) {
+        if (running) {
+          // full and it runs: stop at this moment
+          stop();
+        }
+        // full (already stopped too): the end moment does not change
         finished = true;
         show(formatTime(elapsed(), true));
+      } else if (finished) {
+        // a backspace made the session not full any more: run again
+        finished = false;
+        start();
       }
 
       updateCps();
+      updateWpm();
     }
 
     show("0:00");
     showCps("0,0");
+    showWpm("0");
     if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
-      document.addEventListener("sk:typingchange", onTypingChange);
+      document.addEventListener("sk:typingchange", onTypingChange, true);
     }
 
     return { elapsed: elapsed };
@@ -739,6 +825,8 @@
     formatTime: formatTime,
     cps: cps,
     formatCps: formatCps,
+    wpm: wpm,
+    formatWpm: formatWpm,
     initStopwatch: initStopwatch,
     init: init
   };
