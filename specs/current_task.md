@@ -1,6 +1,6 @@
 # Task v0.2.3 — WPM, tooltips, exact stopwatch, still buttons
 
-- **Status:** `APPROVED`
+- **Status:** `ACCEPTED`
 - **Branch:** `feat/v0.2-typing`
 - **Modules in scope:** `scoring-storage` (WPM, stopwatch), `core/tooltip` (new), page layout
 - **Precedence:** `AGENTS.md` > this spec > `tasks/plan.json`
