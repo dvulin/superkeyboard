@@ -32,7 +32,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 0.25rem 0.75rem;
-  width: max(100%, 95vw);
+  width: 100%;
 }
 
 .sk-brand {
@@ -87,7 +87,7 @@ body {
   justify-content: center;
   row-gap: 0.4rem;
   column-gap: clamp(0.75rem, 1.5vw, 2rem);
-  width: max(100%, 95vw);
+  width: 100%;
   padding: 0.5rem 0.75rem;
   background: var(--sk-panel-bg);
   border: 1px solid var(--sk-border);
@@ -268,6 +268,7 @@ input:focus,
 /* ---- typing bar ---- */
 
 #sk-typing-bar {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -286,16 +287,11 @@ input:focus,
   font-size: 0.85rem;
 }
 
-#sk-typing-bar output {
-  min-width: 3.2rem;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
 #sk-typing-bar #sk-time,
 #sk-typing-bar #sk-progress,
 #sk-typing-bar #sk-errors,
-#sk-typing-bar #sk-cps {
+#sk-typing-bar #sk-cps,
+#sk-typing-bar #sk-wpm {
   min-width: 3.2rem;
   text-align: center;
   font-size: 1.25rem;
@@ -313,10 +309,32 @@ input:focus,
   cursor: pointer;
 }
 
-/* Bar keeps its height when hint and text info are empty. */
-#sk-typing-bar #sk-text-info,
-#sk-typing-bar #sk-hint {
+/* Bar keeps its height when text info is empty. */
+#sk-typing-bar #sk-text-info {
   min-height: 1.35em;
+}
+
+/* Hint floats above the bar, over the lower edge of the text field.
+   It never takes space in the row, so a hint can never move the
+   bar, its buttons, the text field or the keyboard. */
+#sk-typing-bar #sk-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  transform: translateX(-50%);
+  margin-bottom: 0.3rem;
+  max-width: 100%;
+  padding: 0.3rem 0.7rem;
+  background: var(--sk-panel-bg);
+  border: 1px solid var(--sk-border);
+  border-radius: 6px;
+  font-size: 0.85rem;
+  text-align: center;
+  pointer-events: none;
+}
+
+#sk-typing-bar #sk-hint:empty {
+  display: none;
 }
 
 /* ---- load info ---- */
@@ -354,6 +372,26 @@ input:focus,
   margin: 0.2rem 0;
   font-size: 0.85rem;
   color: var(--sk-error);
+}
+
+/* ---- tooltip ---- */
+
+#sk-tooltip {
+  position: fixed;
+  z-index: 1000;
+  width: max-content;
+  max-width: min(20rem, calc(100vw - 16px));
+  padding: 0.3rem 0.6rem;
+  background: var(--sk-fg);
+  color: var(--sk-panel-bg);
+  border-radius: 5px;
+  font-size: 0.85rem;
+  line-height: 1.35;
+  pointer-events: none;
+}
+
+#sk-tooltip[hidden] {
+  display: none;
 }
 
 @media (max-width: 767px) {

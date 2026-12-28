@@ -17,29 +17,29 @@
     </div>
 
     <nav id="sk-mode-nav" data-i18n-attr="aria-label:modes.region">
-      <button type="button" id="sk-mode-learning" data-i18n="mode.learning" disabled></button>
-      <button type="button" id="sk-mode-text" data-i18n="mode.text" aria-pressed="true"></button>
-      <button type="button" id="sk-mode-computer" data-i18n="mode.computer" disabled></button>
+      <button type="button" id="sk-mode-learning" data-i18n="mode.learning" data-i18n-attr="data-tip:tip.modeLearning" disabled></button>
+      <button type="button" id="sk-mode-text" data-i18n="mode.text" data-i18n-attr="data-tip:tip.modeText" aria-pressed="true"></button>
+      <button type="button" id="sk-mode-computer" data-i18n="mode.computer" data-i18n-attr="data-tip:tip.modeComputer" disabled></button>
     </nav>
   </div>
 
   <section id="sk-settings" data-i18n-attr="aria-label:settings.region">
-    <div class="sk-field">
+    <div class="sk-field" data-i18n-attr="data-tip:tip.language">
       <label for="sk-select-language" data-i18n="settings.language"></label>
       <select id="sk-select-language"></select>
     </div>
 
-    <div class="sk-field">
+    <div class="sk-field" data-i18n-attr="data-tip:tip.keyboard">
       <label for="sk-select-keyboard" data-i18n="settings.keyboard"></label>
       <select id="sk-select-keyboard"></select>
     </div>
 
-    <div class="sk-field">
+    <div class="sk-field" data-i18n-attr="data-tip:tip.keyboardSize">
       <label for="sk-keyboard-size" data-i18n="settings.keyboardSize"></label>
       <select id="sk-keyboard-size"></select>
     </div>
 
-    <div class="sk-field">
+    <div class="sk-field" data-i18n-attr="data-tip:tip.typingMode">
       <label for="sk-select-typing-mode" data-i18n="typing.mode"></label>
       <select id="sk-select-typing-mode">
         <option value="strict" data-i18n="typing.strict"></option>
@@ -47,17 +47,17 @@
       </select>
     </div>
 
-    <div class="sk-field">
+    <div class="sk-field" data-i18n-attr="data-tip:tip.length">
       <label for="sk-text-length" data-i18n="texts.length"></label>
       <input type="number" id="sk-text-length" min="20" max="2000" step="10">
     </div>
 
-    <div class="sk-field">
+    <div class="sk-field" data-i18n-attr="data-tip:tip.folder">
       <input type="file" id="sk-text-folder" webkitdirectory multiple>
       <label for="sk-text-folder" data-i18n="texts.folder"></label>
     </div>
 
-    <div class="sk-field">
+    <div class="sk-field" data-i18n-attr="data-tip:tip.theme">
       <label for="sk-select-theme" data-i18n="settings.theme"></label>
       <select id="sk-select-theme">
         <option value="light" data-i18n="theme.light" selected></option>
@@ -65,7 +65,7 @@
       </select>
     </div>
 
-    <div class="sk-field">
+    <div class="sk-field" data-i18n-attr="data-tip:tip.font">
       <label for="sk-select-font" data-i18n="settings.font"></label>
       <select id="sk-select-font">
         <option value="sans" data-i18n="font.sans"></option>
@@ -74,14 +74,14 @@
       </select>
     </div>
 
-    <div id="sk-font-size-group" role="group" aria-labelledby="sk-font-size-label">
+    <div id="sk-font-size-group" role="group" aria-labelledby="sk-font-size-label" data-i18n-attr="data-tip:tip.fontSize">
       <span id="sk-font-size-label" data-i18n="settings.fontSize"></span>
-      <button type="button" id="sk-font-decrease" data-i18n-attr="aria-label:settings.fontDecrease">A−</button>
-      <button type="button" id="sk-font-increase" data-i18n-attr="aria-label:settings.fontIncrease">A+</button>
+      <button type="button" id="sk-font-decrease" data-i18n-attr="aria-label:settings.fontDecrease;data-tip:tip.fontDecrease">A−</button>
+      <button type="button" id="sk-font-increase" data-i18n-attr="aria-label:settings.fontIncrease;data-tip:tip.fontIncrease">A+</button>
       <output id="sk-font-size"></output>
     </div>
 
-    <div class="sk-field">
+    <div class="sk-field" data-i18n-attr="data-tip:tip.volume">
       <label for="sk-volume" data-i18n="settings.volume"></label>
       <input type="range" id="sk-volume" min="0" max="100" step="10">
     </div>
@@ -92,17 +92,29 @@
   </section>
 
   <div id="sk-typing-bar">
-    <span data-i18n="typing.time"></span>
-    <span id="sk-time" role="timer"></span>
-    <label for="sk-progress" data-i18n="typing.progress"></label>
-    <output id="sk-progress"></output>
-    <label for="sk-cps" data-i18n="typing.cps"></label>
-    <output id="sk-cps"></output>
-    <label for="sk-errors" data-i18n="typing.errors"></label>
-    <output id="sk-errors"></output>
-    <button type="button" id="sk-restart" data-i18n="typing.restart"></button>
-    <button type="button" id="sk-new-text" data-i18n="texts.new"></button>
-    <span id="sk-text-info"></span>
+    <div class="sk-field" data-i18n-attr="data-tip:tip.time">
+      <span id="sk-time-label" data-i18n="typing.time"></span>
+      <span id="sk-time" role="timer" aria-labelledby="sk-time-label"></span>
+    </div>
+    <div class="sk-field" data-i18n-attr="data-tip:tip.progress">
+      <label for="sk-progress" data-i18n="typing.progress"></label>
+      <output id="sk-progress"></output>
+    </div>
+    <div class="sk-field" data-i18n-attr="data-tip:tip.cps">
+      <label for="sk-cps" data-i18n="typing.cps"></label>
+      <output id="sk-cps"></output>
+    </div>
+    <div class="sk-field" data-i18n-attr="data-tip:tip.wpm">
+      <label for="sk-wpm" data-i18n="typing.wpm"></label>
+      <output id="sk-wpm"></output>
+    </div>
+    <div class="sk-field" data-i18n-attr="data-tip:tip.errors">
+      <label for="sk-errors" data-i18n="typing.errors"></label>
+      <output id="sk-errors"></output>
+    </div>
+    <button type="button" id="sk-restart" data-i18n="typing.restart" data-i18n-attr="data-tip:tip.restart"></button>
+    <button type="button" id="sk-new-text" data-i18n="texts.new" data-i18n-attr="data-tip:tip.newText"></button>
+    <span id="sk-text-info" data-i18n-attr="data-tip:tip.textInfo"></span>
     <span id="sk-hint" role="status"></span>
   </div>
 
@@ -112,6 +124,8 @@
 
   <div id="sk-status" role="status"></div>
 
+  <div id="sk-tooltip" role="tooltip" hidden></div>
+
   <noscript>Ova stranica zahtijeva JavaScript.</noscript>
 
   <script defer src="js/core/registry.js"></script>
@@ -119,6 +133,7 @@
   <script defer src="js/core/storage.js"></script>
   <script defer src="js/core/text-view.js"></script>
   <script defer src="js/core/sound.js"></script>
+  <script defer src="js/core/tooltip.js"></script>
   <script defer src="data/keyboards/hr-qwertz-iso.js"></script>
   <script defer src="data/i18n/hr.js"></script>
   <script defer src="data/texts/hr.js"></script>
